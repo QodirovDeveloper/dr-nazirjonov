@@ -1,0 +1,295 @@
+/* API shapes from "Backend arxitekturasi" v1.3 (sections 6–10). Prefix /api/v1, JSON, money in tiyin. */
+
+export type AccountType = 'patient' | 'doctor' | 'admin'
+export type Gender = 'male' | 'female'
+export type Specialty = 'nevropatolog' | 'kardiolog' | 'endokrinolog' | 'terapevt' | 'pediatr' | 'ginekolog' | 'urolog' | 'gastroenterolog' | 'dermatolog' | 'lor' | 'oftalmolog' | 'travmatolog' | 'pulmonolog' | 'psixoterapevt'
+
+export interface ApiError {
+  code: string
+  detail: string
+}
+
+export interface Session {
+  account_type: AccountType
+  access_token: string
+}
+
+/** GET /me/ for a patient. Age is computed by the backend from birth_date. */
+export interface Patient {
+  id: string
+  full_name: string
+  phone: string
+  birth_date: string
+  gender: Gender
+  age: number
+  totp_enabled: boolean
+  is_active: boolean
+  consent_version: number
+  consent_accepted_at: string
+}
+
+/** GET /doctors/: name, bio, specialty. No photo column exists. */
+export interface Doctor {
+  id: string
+  full_name: string
+  bio: string | null
+  specialty: Specialty
+  is_chief: boolean
+  is_active: boolean
+}
+
+export interface Service {
+  id: string
+  code: string
+  kind: 'online' | 'clinic'
+  name: string
+  price_tiyin: number
+  is_active: boolean
+}
+
+export type ConsultationStatus = 'pending_payment' | 'paid' | 'in_progress' | 'completed' | 'expired' | 'cancelled'
+export type Outcome = 'treated_online' | 'clinic_follow_up'
+export type PaymentProvider = 'payme' | 'click'
+
+export interface PaymentSummary {
+  id: string
+  provider: PaymentProvider
+  status: 'pending' | 'paid' | 'cancelled'
+  /** Payme state 1: an active transaction blocks cancelling the order. */
+  provider_active: boolean
+  paid_at: string | null
+}
+
+/** GET /consultations/{id}/ as the patient sees it. */
+export interface Consultation {
+  id: string
+  kind: 'online' | 'clinic'
+  parent_id: string | null
+  service_id: string
+  service_name: string
+  status: ConsultationStatus
+  outcome: Outcome | null
+  cancel_reason: 'no_show' | 'patient' | 'refund' | null
+  complaint: string
+  price_tiyin: number
+  /** Current responsible doctor (chief until referred). */
+  doctor: Doctor | null
+  /** Chief doctor first, then referred specialists (consultation_doctors). */
+  doctors: Doctor[]
+  referred: boolean
+  scheduled_at: string | null
+  created_at: string
+  expires_at: string | null
+  completed_at: string | null
+  reg_number: string | null
+  payment: PaymentSummary | null
+  last_seq: number
+  patient_read_seq: number
+  /** Highest seq any participating doctor has read: drives the double tick. */
+  peer_read_seq: number
+  /** Doctor messages after patient_read_seq. */
+  unread_count: number
+  record_id: string | null
+}
+
+export interface FileMeta {
+  id: string
+  name: string
+  mime: string
+  size: number
+  duration_s?: number
+  url?: string
+}
+
+export type MessageKind = 'text' | 'voice' | 'file' | 'record'
+
+export interface Message {
+  id: number
+  consultation_id: string
+  seq: number
+  sender_type: 'patient' | 'doctor'
+  sender_id: string
+  sender_name: string
+  kind: MessageKind
+  body: string | null
+  file: FileMeta | null
+  client_msg_id: string
+  created_at: string
+}
+
+export interface Payment {
+  id: string
+  order_no: string
+  consultation_id: string
+  provider: PaymentProvider
+  amount_tiyin: number
+  status: 'pending' | 'paid' | 'cancelled'
+  paid_at: string | null
+  checkout_url: string
+}
+
+/** medical_record_versions: a signed version never changes; a correction is a new version with a reason. */
+export interface RecordVersion {
+  version: number
+  complaints: string
+  anamnesis: string
+  diagnosis_code: string
+  diagnosis_text: string
+  treatment: string
+  follow_up_at: string | null
+  author: Doctor
+  reason: string | null
+  created_at: string
+}
+
+export interface MedicalRecord {
+  id: string
+  consultation_id: string
+  reg_number: string
+  signed_at: string
+  current_version: number
+  versions: RecordVersion[]
+}
+
+export type NotificationType = 'payment.paid' | 'consultation.accepted' | 'consultation.referred' | 'message.new' | 'record.signed' | 'visit.reminder'
+
+/** Push text never carries medical data; the in-app list shows the same neutral text. */
+export interface AppNotification {
+  id: string
+  type: NotificationType
+  title: string
+  body: string
+  consultation_id: string | null
+  created_at: string
+  read_at: string | null
+}
+
+export interface RegisterInput {
+  full_name: string
+  phone: string
+  birth_date: string
+  gender: Gender
+  password: string
+  consent: boolean
+  consent_given_by: 'self' | 'parent' | 'guardian' | 'representative'
+}
+
+/* ---------- doctor side ---------- */
+
+/** GET /me/ for a doctor. */
+export interface DoctorMe extends Doctor {
+  phone: string
+  totp_enabled: boolean
+}
+
+export interface CasePatient {
+  id: string
+  full_name: string
+  age: number
+  gender: Gender
+  phone: string
+}
+
+/** One consultation as a doctor sees it in the queue, the chat list and the schedule. */
+export interface DoctorCase {
+  id: string
+  kind: 'online' | 'clinic'
+  parent_id: string | null
+  status: ConsultationStatus
+  outcome: Outcome | null
+  cancel_reason: Consultation['cancel_reason']
+  complaint: string
+  price_tiyin: number
+  reg_number: string | null
+  created_at: string
+  paid_at: string | null
+  scheduled_at: string | null
+  completed_at: string | null
+  patient: CasePatient
+  doctor: Doctor | null
+  doctors: Doctor[]
+  referred: boolean
+  /** The chief's note to the specialist (doctors only). */
+  refer_note: string | null
+  /** Minutes in the chief's queue since payment. */
+  wait_min: number | null
+  /** Patient messages after this doctor's last read. */
+  unread: number
+  last: { kind: MessageKind; body: string | null; at: string; from: 'patient' | 'doctor'; mine: boolean } | null
+  /** Minutes the patient has not read this doctor's last message. */
+  patient_unseen_min: number | null
+  my_read_seq: number
+  patient_read_seq: number
+  last_seq: number
+  record_id: string | null
+  /** Referred to me and I have not written yet. */
+  new_referral: boolean
+  /** Clinic visit: the online conclusion it follows. */
+  basis: { date: string; code: string | null } | null
+}
+
+export interface DoctorQueue {
+  queue: DoctorCase[]
+  active: DoctorCase[]
+  visits: DoctorCase[]
+}
+
+/** GET/PUT /consultations/{id}/record/ — the draft only the doctor sees. */
+export interface RecordDraft {
+  complaints: string
+  anamnesis: string
+  diagnosis_code: string
+  diagnosis_text: string
+  treatment: string
+  saved_at: string | null
+}
+
+export interface RegistryEntry {
+  reg_number: string
+  consultation_id: string
+  registered_at: string
+  patient_name: string
+  patient_age: number
+  patient_gender: Gender
+  service_kind: 'online' | 'clinic'
+  doctor: Doctor | null
+  diagnosis_code: string | null
+  diagnosis_text: string | null
+  record_id: string | null
+}
+
+export interface RegistryFilter {
+  days: number | null
+  doctor_id: string | null
+  service: 'online' | 'clinic' | null
+  q: string
+  diagnosis: string
+}
+
+export type ServerEvent =
+  | { type: 'sync' }
+  | { type: 'message.new'; consultation_id: string; seq: number }
+  | { type: 'message.read'; consultation_id: string }
+  | { type: 'consultation.status'; consultation_id: string }
+  | { type: 'notification.new' }
+  | { type: 'payment.status'; payment_id: string }
+
+/* ---------- admin panel (/admin/*): no medical data here ---------- */
+export interface AdminMe { id: string; full_name: string; phone: string }
+export interface AdminDoctor extends Doctor { phone: string; created_at: string }
+export interface AdminDoctorInput { full_name: string; phone: string; password?: string; specialty: Specialty; bio: string | null; is_chief: boolean }
+export interface AdminService extends Service { ikpu_code: string | null; package_code: string | null; vat_percent: number; created_at: string; updated_at: string }
+export type AdminServicePatch = Partial<Pick<AdminService, 'name' | 'price_tiyin' | 'ikpu_code' | 'package_code' | 'vat_percent' | 'is_active'>>
+export interface AdminPatient { id: string; full_name: string; phone: string; birth_date: string; age: number; gender: Gender; is_active: boolean; created_at: string }
+export type AdminPaymentStatus = 'pending' | 'paid' | 'cancelled' | 'refund_pending' | 'refunded'
+export interface AdminPayment {
+  id: string; order_no: string; provider: PaymentProvider; amount_tiyin: number; status: AdminPaymentStatus
+  consultation_id: string; paid_at: string | null; cancelled_at: string | null; created_at: string
+}
+export interface ReportSummary {
+  date_from: string; date_to: string
+  consultations: { total: number; by_status: Record<string, number>; by_kind: Record<string, number> }
+  payments: { paid: { count: number; amount_tiyin: number }; refunded: { count: number; amount_tiyin: number }; refund_pending_count: number }
+  new_patients: number; active_doctors: number; unanswered_messages: number
+}
+export interface ResetCode { code: string; expires_at: string; account_type: 'patient' | 'doctor' | 'admin'; account_id: string }

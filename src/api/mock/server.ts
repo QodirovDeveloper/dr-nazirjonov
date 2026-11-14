@@ -1,0 +1,939 @@
+/* In-browser stand-in for the FastAPI backend: the same endpoints and shapes as the PDF (section 7).
+   The data lives in localStorage, so the patient app and the doctor panel can run in two tabs of one
+   browser and see each other's changes; each tab keeps its own login (sessionStorage), like two devices.
+   When no doctor is signed in, the chief accepts a paid consultation by himself after ~15 s, so the
+   patient side can be tried alone. Replace with the real client when the backend is ready. */
+import type {
+  AdminDoctor, AdminDoctorInput, AdminMe, AdminPatient, AdminPayment, AdminService, AdminServicePatch, ApiError, AppNotification, CasePatient, Consultation, ConsultationStatus, Doctor, DoctorCase, DoctorMe, DoctorQueue,
+  FileMeta, MedicalRecord, Message, Outcome, Patient, Payment, PaymentProvider, RecordDraft, RecordVersion,
+  RegisterInput, RegistryEntry, RegistryFilter, ReportSummary, ResetCode, Service, ServerEvent, Session,
+} from '../types'
+
+const LS_DB = 'drn-mock-db-v3'
+const SS_TOKEN = 'drn-session'
+const MIN = 60_000
+const DAY = 24 * 60 * MIN
+export const TEST_LOGIN = { phone: '+998900004567', password: 'parol1234', resetCode: '391742' }
+export const TEST_ADMIN = { phone: '+998900000001', password: 'admin1234' }
+export const TEST_STAFF = { chief: { phone: '+998900001001', password: 'parol1234' }, specialist: { phone: '+998900001002', password: 'parol1234' } }
+
+const DOCTOR_SEED: (Doctor & { phone: string })[] = [
+  { id: 'dn', full_name: 'Dr Nazirjonov', specialty: 'nevropatolog', is_chief: true, is_active: true, phone: '+998900001001', bio: 'Bosh shifokor. Har bir yangi murojaatni birinchi boʻlib koʻradi, kerak boʻlsa mutaxassisga yoʻnaltiradi.' },
+  { id: 'rd', full_name: 'Rahimova Dilnoza', specialty: 'kardiolog', is_chief: false, is_active: true, phone: '+998900001002', bio: 'Yurak urishi, qon bosimi va yurak-qon tomir muammolari.' },
+  { id: 'tb', full_name: 'Toshmatov Bekzod', specialty: 'endokrinolog', is_chief: false, is_active: true, phone: '+998900001003', bio: 'Qandli diabet va qalqonsimon bez kasalliklari.' },
+  { id: 'ym', full_name: 'Yusupova Malika', specialty: 'terapevt', is_chief: false, is_active: true, phone: '+998900001004', bio: 'Shamollash, gripp va umumiy kasalliklar.' },
+  { id: 'sr', full_name: 'Saidov Rustam', specialty: 'gastroenterolog', is_chief: false, is_active: true, phone: '+998900001005', bio: 'Oshqozon va ichak kasalliklari.' },
+  { id: 'qu', full_name: 'Qosimov Ulugʻbek', specialty: 'terapevt', is_chief: false, is_active: false, phone: '+998900001006', bio: '2025-yilda ishdan ketgan. Arxivdagi yozuvlari saqlanadi.' },
+]
+const SERVICE_SEED: Service[] = [
+  { id: 'svc-online', code: 'online', kind: 'online', name: 'Onlayn konsultatsiya', price_tiyin: 12_000_000, is_active: true },
+  { id: 'svc-clinic', code: 'clinic', kind: 'clinic', name: 'Klinikada qayta koʻrik', price_tiyin: 0, is_active: true },
+]
+interface ServiceRow extends Service { ikpu_code: string | null; package_code: string | null; vat_percent: number; created_at: string; updated_at: string }
+interface AdminRow extends AdminMe { password: string }
+/** Clinic slots the sign dialog offers (09:00–17:00 with a lunch break). */
+export const VISIT_TIMES = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30']
+
+interface PatientRow extends Omit<Patient, 'age'> { password: string }
+interface DoctorRow extends Doctor { phone: string; password: string; totp_enabled: boolean }
+interface ConsultationRow {
+  id: string; patient_id: string; kind: 'online' | 'clinic'; parent_id: string | null; service_id: string
+  status: ConsultationStatus; outcome: Outcome | null; cancel_reason: Consultation['cancel_reason']
+  complaint: string; price_tiyin: number; doctor_id: string | null; doctor_ids: string[]
+  scheduled_at: string | null; created_at: string; paid_at: string | null; completed_at: string | null
+  reg_number: string | null; last_seq: number; patient_read_seq: number; doctor_reads: Record<string, number>
+  record_id: string | null; accept_due: number | null; refer_note: string | null; draft: RecordDraft | null
+}
+interface PaymentRow extends Payment { provider_active: boolean; complete_due: number | null; created_at?: string; cancelled_at?: string | null }
+interface NotificationRow extends AppNotification { account: string }
+interface DB {
+  v: 3
+  services: ServiceRow[]
+  admins: AdminRow[]
+  patients: PatientRow[]
+  doctors: DoctorRow[]
+  consultations: ConsultationRow[]
+  messages: Message[]
+  payments: PaymentRow[]
+  records: MedicalRecord[]
+  notifications: NotificationRow[]
+  reg_counter: number
+  next_msg_id: number
+  failed_logins: { phone: string; at: number }[]
+  read_due: { consultation_id: string; seq: number; at: number }[]
+  doctor_seen_at: number
+}
+
+const iso = (t: number) => new Date(t).toISOString()
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
+const pub = (d: DoctorRow | (Doctor & { phone?: string })): Doctor => ({ id: d.id, full_name: d.full_name, bio: d.bio, specialty: d.specialty, is_chief: d.is_chief, is_active: d.is_active })
+
+/* ---------- seed: one patient's story plus the doctors' working day ---------- */
+function seed(): DB {
+  const now = Date.now()
+  const year = new Date(now).getFullYear()
+  const at = (dayOffset: number, hh: number, mm: number) => { const d = new Date(now); d.setDate(d.getDate() + dayOffset); d.setHours(hh, mm, 0, 0); return d.getTime() }
+  const db: DB = {
+    v: 3,
+    services: SERVICE_SEED.map(s => ({ ...s, ikpu_code: s.kind === 'online' ? '10801001002000000' : null, package_code: s.kind === 'online' ? '1501455' : null, vat_percent: 0, created_at: iso(now - 90 * DAY), updated_at: iso(now - 90 * DAY) })),
+    admins: [{ id: 'adm-1', full_name: 'Klinika admini', phone: TEST_ADMIN.phone, password: TEST_ADMIN.password }],
+    patients: [], doctors: DOCTOR_SEED.map(d => ({ ...d, password: 'parol1234', totp_enabled: false })), consultations: [], messages: [], payments: [],
+    records: [], notifications: [], reg_counter: 131, next_msg_id: 1, failed_logins: [], read_due: [], doctor_seen_at: 0,
+  }
+  /* sign-up dates spread over the last ~3 months, so the admin's "new patients" figure is not empty */
+  const P = (id: string, full_name: string, phone: string, birth_date: string, gender: 'male' | 'female') =>
+    db.patients.push({ id, full_name, phone, birth_date, gender, totp_enabled: false, is_active: true, consent_version: 1, consent_accepted_at: iso(now - (104 - db.patients.length * 8) * DAY), password: id === 'p-karimov' ? TEST_LOGIN.password : 'parol-' + id })
+  P('p-karimov', 'Karimov Anvar', TEST_LOGIN.phone, '1992-03-14', 'male')
+  P('p-yusupova', 'Yusupova Madina', '+998930003120', '1974-05-02', 'female')
+  P('p-ergashev', 'Ergashev Jasur', '+998910002077', '1999-01-20', 'male')
+  P('p-toxtayeva', 'Toʻxtayeva Gulnora', '+998950001145', '1981-07-09', 'female')
+  P('p-sobirov', 'Sobirov Otabek', '+998900007703', '1963-02-11', 'male')
+  P('p-mirzayeva', 'Mirzayeva Lola', '+998970004418', '1988-04-30', 'female')
+  P('p-rasulov', 'Rasulov Akmal', '+998990003105', '1965-09-17', 'male')
+  P('p-abdullayeva', 'Abdullayeva Nigora', '+998930001234', '1985-06-21', 'female')
+  P('p-hamidov', 'Hamidov Sherzod', '+998900005612', '1970-03-03', 'male')
+  P('p-ismoilova', 'Ismoilova Zuhra', '+998930001840', '1977-08-12', 'female')
+  P('p-qodirova', 'Qodirova Feruza', '+998940002233', '1968-01-25', 'female')
+  P('p-normatov', 'Normatov Sardor', '+998880001590', '1997-10-05', 'male')
+
+  const C = (o: Partial<ConsultationRow> & { id: string; patient_id: string; complaint: string; created: number; paid?: number | null; reg?: number | null; provider?: PaymentProvider }): ConsultationRow => {
+    const c: ConsultationRow = {
+      kind: 'online', parent_id: null, service_id: o.kind === 'clinic' ? 'svc-clinic' : 'svc-online', status: 'paid', outcome: null, cancel_reason: null,
+      price_tiyin: o.kind === 'clinic' ? 0 : 12_000_000, doctor_id: null, doctor_ids: [], scheduled_at: null, completed_at: null,
+      last_seq: 0, patient_read_seq: 0, doctor_reads: {}, record_id: null, accept_due: null, refer_note: null, draft: null,
+      ...o, created_at: iso(o.created), paid_at: o.paid ? iso(o.paid) : null, reg_number: o.reg ? `${year}-${String(o.reg).padStart(6, '0')}` : null,
+    }
+    db.consultations.push(c)
+    if (c.paid_at && c.price_tiyin > 0) db.payments.push({ id: 'pay-' + c.id, order_no: 'O-' + c.id, consultation_id: c.id, provider: o.provider ?? 'payme', amount_tiyin: c.price_tiyin, status: 'paid', paid_at: c.paid_at, checkout_url: '', provider_active: false, complete_due: null, created_at: iso(o.created) })
+    return c
+  }
+  const M = (c: ConsultationRow, t: number, who: 'patient' | 'doctor', sender: string, kind: Message['kind'], body: string | null, file: FileMeta | null = null) => {
+    c.last_seq += 1
+    const name = who === 'patient' ? db.patients.find(p => p.id === sender)!.full_name : db.doctors.find(d => d.id === sender)!.full_name
+    db.messages.push({ id: db.next_msg_id++, consultation_id: c.id, seq: c.last_seq, sender_type: who, sender_id: sender, sender_name: name, kind, body, file, client_msg_id: uid(), created_at: iso(t) })
+  }
+  const R = (c: ConsultationRow, by: string, t: number, code: string, text: string, treatment: string, anamnesis: string, followUp: number | null) => {
+    const author = pub(db.doctors.find(d => d.id === by)!)
+    const r: MedicalRecord = { id: 'r-' + c.id, consultation_id: c.id, reg_number: c.reg_number ?? '', signed_at: iso(t), current_version: 1,
+      versions: [{ version: 1, complaints: c.complaint, anamnesis, diagnosis_code: code, diagnosis_text: text, treatment, follow_up_at: followUp ? iso(followUp) : null, author, reason: null, created_at: iso(t) }] }
+    db.records.push(r)
+    Object.assign(c, { status: 'completed', completed_at: iso(t), outcome: followUp ? 'clinic_follow_up' : 'treated_online', record_id: r.id, doctor_id: by })
+    if (!c.doctor_ids.includes(by)) c.doctor_ids.push(by)
+    M(c, t, 'doctor', by, 'record', null)
+    c.patient_read_seq = c.last_seq; c.doctor_reads[by] = c.last_seq
+    return r
+  }
+  const V = (parent: ConsultationRow, by: string, when: number, reg: number, status: ConsultationStatus = 'paid', cancel: Consultation['cancel_reason'] = null) =>
+    C({ id: 'v-' + parent.id, patient_id: parent.patient_id, kind: 'clinic', parent_id: parent.id, complaint: parent.complaint, created: Date.parse(parent.completed_at!), paid: Date.parse(parent.completed_at!), reg,
+      doctor_id: by, doctor_ids: [by], scheduled_at: iso(when), status, cancel_reason: cancel })
+
+  /* Karimov Anvar — the patient app's own account */
+  const c1 = C({ id: 'c1', patient_id: 'p-karimov', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - 75 * MIN, paid: now - 69 * MIN, reg: 124,
+    complaint: 'Uch haftadan beri ertalab boshim ogʻriyapti, ensa tomonda. Baʼzan koʻz oldim qorongʻilashadi.' })
+  M(c1, now - 65 * MIN, 'patient', 'p-karimov', 'file', null, { id: 'f-mrt', name: 'MRT_xulosa.pdf', mime: 'application/pdf', size: 1_258_291 })
+  M(c1, now - 42 * MIN, 'doctor', 'dn', 'text', 'Vaalaykum assalom, Anvar aka. MRT xulosangizni koʻrdim. Ogʻriq kunning qaysi vaqtida kuchayadi?')
+  M(c1, now - 40 * MIN, 'patient', 'p-karimov', 'text', 'Asosan ertalab, ensa tomonda. Baʼzan koʻz oldim qorongʻilashadi.')
+  M(c1, now - 38 * MIN, 'patient', 'p-karimov', 'voice', null, { id: 'f-v1', name: 'ovoz.m4a', mime: 'audio/mp4', size: 168_000, duration_s: 42 })
+  M(c1, now - 33 * MIN, 'doctor', 'dn', 'text', 'Bosimingizni oʻlchab, natijani yozib yuboring.')
+  M(c1, now - 24 * MIN, 'patient', 'p-karimov', 'text', 'Rahmat, doktor. Bosimim 125/80.')
+  c1.patient_read_seq = 1; c1.doctor_reads = { dn: 5 }
+  c1.draft = { complaints: c1.complaint, anamnesis: 'Kuniga 9–10 soat kompyuterda ishlaydi, uyqu 5–6 soat. MRT xulosasida oʻzgarish yoʻq. AQB 125/80.', diagnosis_code: 'G44.2', diagnosis_text: 'Tarang tipidagi bosh ogʻrigʻi',
+    treatment: 'Uyqu 7–8 soat, har kuni bir xil vaqtda yotish\nHar soatda 5 daqiqa boʻyin mashqi\nBir hafta ogʻriq kundaligini yuritish', saved_at: iso(now - 20 * MIN) }
+  const c0 = C({ id: 'c0', patient_id: 'p-karimov', doctor_ids: ['dn'], created: Date.parse('2026-08-05T09:02:00Z'), paid: Date.parse('2026-08-05T09:05:00Z'), reg: 98, price_tiyin: 10_000_000,
+    complaint: 'Tana harorati 37,8, tomoq ogʻrigʻi, burun bitishi, 2 kundan beri.', status: 'in_progress' })
+  M(c0, Date.parse('2026-08-05T09:10:00Z'), 'doctor', 'dn', 'text', 'Assalomu alaykum, Anvar aka. Holatingizni terapevtimiz koʻradi: Yusupova Malikaga yoʻnaltirdim.')
+  c0.doctor_ids.push('ym'); c0.doctor_id = 'ym'
+  M(c0, Date.parse('2026-08-05T09:25:00Z'), 'doctor', 'ym', 'text', 'Assalomu alaykum. Harorat necha kundan beri bor?')
+  M(c0, Date.parse('2026-08-05T09:31:00Z'), 'patient', 'p-karimov', 'text', 'Ikki kundan beri, kechqurun koʻtariladi.')
+  M(c0, Date.parse('2026-08-05T10:38:00Z'), 'doctor', 'ym', 'text', 'Rahmat. Xulosani yozdim, quyida koʻrasiz.')
+  const r0 = R(c0, 'ym', Date.parse('2026-08-05T10:40:00Z'), 'J06.9', 'Oʻtkir respirator infeksiya', 'Koʻp suyuqlik ichish\n3–5 kun uy rejimi\nHarorat 3 kundan oshsa, qayta murojaat qilish (xato)', 'Oilada shamollaganlar bor. Surunkali kasalliklari yoʻq.', null)
+  const v2: RecordVersion = { ...r0.versions[0], version: 2, treatment: 'Koʻp suyuqlik ichish\n3–5 kun uy rejimi\nHarorat 3 kundan oshsa, qayta murojaat qilish', reason: 'Tavsiya matnidagi xato tuzatildi', created_at: '2026-08-06T07:15:00.000Z' }
+  r0.versions.push(v2); r0.current_version = 2
+  C({ id: 'cx', patient_id: 'p-karimov', status: 'expired', created: Date.parse('2026-06-02T05:00:00Z'), price_tiyin: 10_000_000, complaint: 'Bel ogʻrigʻi, ertalab kuchli.' })
+
+  /* the chief's queue: paid, waiting */
+  const q127 = C({ id: 'q127', patient_id: 'p-yusupova', created: now - 37 * MIN, paid: now - 34 * MIN, reg: 127, complaint: 'Bosh aylanishi, quloq shangʻillashi, bir haftadan beri' })
+  M(q127, now - 30 * MIN, 'patient', 'p-yusupova', 'text', 'Bosh aylanishi ertalab, oʻrindan turganda kuchliroq.')
+  C({ id: 'q128', patient_id: 'p-ergashev', created: now - 14 * MIN, paid: now - 12 * MIN, reg: 128, complaint: 'Uyqusizlik, ikki oydan beri' })
+  C({ id: 'q129', patient_id: 'p-toxtayeva', created: now - 5 * MIN, paid: now - 3 * MIN, reg: 129, complaint: 'Qoʻl barmoqlari uvishishi, ertalab kuchli' })
+
+  /* the chief's chats */
+  const a121 = C({ id: 'a121', patient_id: 'p-sobirov', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - 2 * DAY, paid: now - 2 * DAY + 4 * MIN, reg: 121, complaint: 'Bel ogʻrigʻi, oyoqqa tarqaladi' })
+  M(a121, now - 2 * DAY + 20 * MIN, 'doctor', 'dn', 'text', 'Assalomu alaykum! Batafsilroq yozing yoki ovozli xabar yuboring.')
+  M(a121, now - 2 * DAY + 31 * MIN, 'patient', 'p-sobirov', 'voice', null, { id: 'f-v2', name: 'ovoz.m4a', mime: 'audio/mp4', size: 140_000, duration_s: 35 })
+  M(a121, now - 18 * MIN, 'doctor', 'dn', 'text', 'Bel suratini (MRT) bugun kechqurun yozib yuboring.')
+  a121.patient_read_seq = 2; a121.doctor_reads = { dn: 3 }
+  const a122 = C({ id: 'a122', patient_id: 'p-mirzayeva', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - DAY, paid: now - DAY + 3 * MIN, reg: 122, complaint: 'Bosh ogʻrigʻi, koʻngil aynishi' })
+  M(a122, now - DAY + 30 * MIN, 'doctor', 'dn', 'text', 'Assalomu alaykum. Ogʻriq bir tomondami yoki butun boshda?')
+  M(a122, now - DAY + 41 * MIN, 'patient', 'p-mirzayeva', 'text', 'Chap tomonda, yorugʻlikka qarasam kuchayadi.')
+  M(a122, now - 70 * MIN, 'doctor', 'dn', 'text', 'Dorini kechqurun iching, ertaga holatingizni yozing.')
+  M(a122, now - 61 * MIN, 'patient', 'p-mirzayeva', 'text', 'Bugun ancha yaxshi, rahmat.')
+  a122.patient_read_seq = 4; a122.doctor_reads = { dn: 4 }
+  const a120 = C({ id: 'a120', patient_id: 'p-rasulov', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - 2 * DAY - 2 * 60 * MIN, paid: now - 2 * DAY - 110 * MIN, reg: 120, complaint: 'Qoʻl-oyoq uvishishi, chanqash' })
+  M(a120, now - 2 * DAY - 80 * MIN, 'doctor', 'dn', 'text', 'Assalomu alaykum. Qondagi qand tahlilini topshiring va natijasini yuboring.')
+  M(a120, now - 50 * MIN, 'patient', 'p-rasulov', 'file', null, { id: 'f-qon', name: 'qon_tahlili.jpg', mime: 'image/jpeg', size: 2_516_582 })
+  a120.patient_read_seq = 1; a120.doctor_reads = { dn: 1 }
+
+  /* referred to the cardiologist */
+  const r131 = C({ id: 'r131', patient_id: 'p-abdullayeva', status: 'in_progress', doctor_id: 'rd', doctor_ids: ['dn', 'rd'], created: now - 130 * MIN, paid: now - 125 * MIN, reg: 131,
+    complaint: 'Yurak urishi tezlashishi, bosh aylanishi', refer_note: 'Taxikardiya shikoyati, nevrologik belgilar yoʻq. Kardiolog koʻrigi kerak.' })
+  M(r131, now - 100 * MIN, 'patient', 'p-abdullayeva', 'text', 'Assalomu alaykum. Ikki haftadan beri boshim aylanadi, yuragim tez-tez uradi.')
+  M(r131, now - 72 * MIN, 'doctor', 'dn', 'text', 'Nigora opa, sizni kardiologimizga yoʻnaltiryapman. U shu suhbatda davom ettiradi.')
+  r131.patient_read_seq = 2; r131.doctor_reads = { dn: 2 }
+  const r130 = C({ id: 'r130', patient_id: 'p-hamidov', status: 'in_progress', doctor_id: 'rd', doctor_ids: ['dn', 'rd'], created: now - 6 * 60 * MIN, paid: now - 5 * 60 * MIN, reg: 130,
+    complaint: 'Koʻkrakda bosim, hansirash', refer_note: 'Zoʻriqishda koʻkrakda bosim. EKG soʻraldi.' })
+  M(r130, now - 290 * MIN, 'patient', 'p-hamidov', 'text', 'Zinadan chiqsam koʻkragimda bosim boʻladi.')
+  M(r130, now - 250 * MIN, 'doctor', 'dn', 'text', 'Sizni kardiologga yoʻnaltirdim, u shu yerda yozadi.')
+  M(r130, now - 200 * MIN, 'doctor', 'rd', 'text', 'Assalomu alaykum. EKG natijasini yuboring, iltimos.')
+  M(r130, now - 40 * MIN, 'patient', 'p-hamidov', 'file', null, { id: 'f-ekg', name: 'EKG_natija.pdf', mime: 'application/pdf', size: 839_680 })
+  r130.patient_read_seq = 3; r130.doctor_reads = { dn: 3, rd: 3 }
+  const r119 = C({ id: 'r119', patient_id: 'p-ismoilova', status: 'in_progress', doctor_id: 'rd', doctor_ids: ['dn', 'rd'], created: now - 3 * DAY, paid: now - 3 * DAY + 5 * MIN, reg: 119,
+    complaint: 'Qon bosimi oshishi', refer_note: 'Bosim 160/100 gacha. Kardiolog kuzatuvi kerak.' })
+  M(r119, now - 3 * DAY + 40 * MIN, 'doctor', 'rd', 'text', 'Assalomu alaykum. Bosimni kuniga ikki marta oʻlchab yozing.')
+  M(r119, now - 3 * DAY + 90 * MIN, 'patient', 'p-ismoilova', 'text', 'Ertalab 150/95, kechqurun 140/90.')
+  M(r119, now - 22 * MIN, 'doctor', 'rd', 'text', 'Bosimni ertalab va kechqurun oʻlchang, bir haftalik jadvalini yuboring.')
+  r119.patient_read_seq = 2; r119.doctor_reads = { rd: 3 }
+
+  /* finished consultations with clinic follow-ups (the schedule) */
+  const d123 = C({ id: 'd123', patient_id: 'p-qodirova', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - DAY - 4 * 60 * MIN, paid: now - DAY - 230 * MIN, reg: 123, complaint: 'Boʻyin ogʻrigʻi, yelkaga tarqaladi' })
+  M(d123, now - DAY - 200 * MIN, 'patient', 'p-qodirova', 'text', 'Boʻynim ogʻriydi, chap yelkaga tarqaladi.')
+  R(d123, 'dn', now - DAY - 120 * MIN, 'M54.2', 'Servikalgiya', 'Boʻyin uchun mashqlar, kuniga 2 marta\nIssiq kompress\nKlinikada koʻrikdan oʻtish', 'Kompyuterda koʻp ishlaydi. Travma boʻlmagan.', at(0, 14, 30))
+  V(d123, 'dn', at(0, 14, 30), 125)
+  const d118 = C({ id: 'd118', patient_id: 'p-normatov', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - 5 * DAY, paid: now - 5 * DAY + 4 * MIN, reg: 118, complaint: 'Bosh ogʻrigʻi, haftada 2–3 marta' })
+  R(d118, 'dn', now - 5 * DAY + 3 * 60 * MIN, 'G43.9', 'Migren, aniqlanmagan', 'Ogʻriq kundaligi\nUyqu tartibi\nKlinikada nevrologik koʻrik', 'Ogʻriq bir tomonlama, koʻngil aynishi bilan.', at(-1, 16, 0))
+  V(d118, 'dn', at(-1, 16, 0), 126, 'cancelled', 'no_show')
+  const o104 = C({ id: 'o104', patient_id: 'p-mirzayeva', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - 9 * DAY, paid: now - 9 * DAY + 3 * MIN, reg: 104, complaint: 'Bosh ogʻrigʻi, uyqu buzilishi' })
+  R(o104, 'dn', now - 9 * DAY + 2 * 60 * MIN, 'G47.0', 'Uyqu buzilishi', 'Uxlashdan 2 soat oldin ekransiz\nKechki choy va qahvani toʻxtatish', 'Ish stressi, uyqu 4–5 soat.', at(1, 11, 0))
+  V(o104, 'dn', at(1, 11, 0), 113)
+  const o089 = C({ id: 'o089', patient_id: 'p-sobirov', status: 'in_progress', doctor_id: 'dn', doctor_ids: ['dn'], created: now - 20 * DAY, paid: now - 20 * DAY + 2 * MIN, reg: 89, complaint: 'Bel ogʻrigʻi' })
+  R(o089, 'dn', now - 20 * DAY + 90 * MIN, 'M54.5', 'Bel ogʻrigʻi (lyumbago)', 'Ogʻir koʻtarmaslik\nBel uchun mashqlar', 'Ogʻir yuk koʻtargandan keyin boshlangan.', at(2, 11, 30))
+  V(o089, 'dn', at(2, 11, 30), 112)
+  const o110 = C({ id: 'o110', patient_id: 'p-ismoilova', status: 'in_progress', doctor_id: 'rd', doctor_ids: ['dn', 'rd'], created: now - 6 * DAY, paid: now - 6 * DAY + 2 * MIN, reg: 110, complaint: 'Yurak sohasida noxushlik' })
+  R(o110, 'rd', now - 6 * DAY + 3 * 60 * MIN, 'I10', 'Essensial gipertenziya', 'Tuzni kamaytirish\nBosim kundaligi\nKlinikada EKG', 'Onasida ham gipertenziya bor.', at(0, 15, 0))
+  V(o110, 'rd', at(0, 15, 0), 115)
+
+  /* the last four weeks of finished online consultations (the admin's figures and the registry) */
+  const H: [string, string, number, string, string, string, PaymentProvider][] = [
+    ['p-ergashev', 'ym', 27, 'J02.9', 'Oʻtkir faringit', 'Tomoq ogʻrigʻi, harorat 37,5', 'payme'],
+    ['p-toxtayeva', 'dn', 24, 'G56.0', 'Karpal kanal sindromi', 'Barmoqlar uvishishi kechasi', 'click'],
+    ['p-rasulov', 'tb', 22, 'E11.9', 'Qandli diabet, 2-tur', 'Chanqash, tez-tez siyish', 'payme'],
+    ['p-hamidov', 'rd', 19, 'I20.8', 'Zoʻriqish stenokardiyasi', 'Zinadan chiqqanda koʻkrakda bosim', 'click'],
+    ['p-qodirova', 'sr', 16, 'K29.7', 'Gastrit', 'Ovqatdan keyin oshqozon ogʻrigʻi', 'payme'],
+    ['p-abdullayeva', 'ym', 13, 'J20.9', 'Oʻtkir bronxit', 'Yoʻtal, bir haftadan beri', 'payme'],
+    ['p-normatov', 'dn', 10, 'G44.2', 'Tarang tipidagi bosh ogʻrigʻi', 'Kechqurun bosh ogʻrigʻi', 'click'],
+    ['p-yusupova', 'tb', 8, 'E03.9', 'Gipotireoz', 'Holsizlik, vazn ortishi', 'payme'],
+    ['p-sobirov', 'sr', 6, 'K21.9', 'Gastroezofageal reflyuks', 'Jigʻildon qaynashi', 'payme'],
+    ['p-ismoilova', 'ym', 4, 'J06.9', 'Oʻtkir respirator infeksiya', 'Burun bitishi, harorat', 'click'],
+    ['p-mirzayeva', 'dn', 2, 'G47.0', 'Uyqu buzilishi', 'Uxlay olmaslik', 'payme'],
+  ]
+  H.forEach(([pid, by, ago, code, text, complaint, provider], i) => {
+    const t0 = at(-ago, 9 + (i % 6), 15)
+    const h = C({ id: 'h' + (80 + i), patient_id: pid, status: 'in_progress', doctor_id: by, doctor_ids: by === 'dn' ? ['dn'] : ['dn', by], created: t0, paid: t0 + 3 * MIN, reg: 80 + i, complaint, provider })
+    M(h, t0 + 20 * MIN, 'patient', pid, 'text', complaint + '.')
+    R(h, by, t0 + 3 * 60 * MIN, code, text, 'Tavsiyalar xulosada', 'Surunkali kasalliklari yoʻq.', null)
+  })
+  /* a refund the admin finished, and an unpaid order that was cancelled */
+  const rf = C({ id: 'h79', patient_id: 'p-ergashev', status: 'cancelled', cancel_reason: 'refund', created: at(-12, 9, 0), paid: at(-12, 9, 4), complaint: 'Bel ogʻrigʻi', provider: 'click' })
+  Object.assign(db.payments.find(x => x.consultation_id === rf.id)!, { status: 'refunded', cancelled_at: iso(at(-11, 12, 0)) })
+  db.payments.push({ id: 'pay-x1', order_no: 'O-x1', consultation_id: 'cx', provider: 'payme', amount_tiyin: 10_000_000, status: 'cancelled', paid_at: null, checkout_url: '', provider_active: false, complete_due: null, created_at: '2026-06-02T05:01:00.000Z', cancelled_at: '2026-06-03T05:01:00.000Z' })
+
+  /* in-app notifications (push text is neutral) */
+  const N = (account: string, type: AppNotification['type'], title: string, body: string, cid: string | null, t: number | string, read: boolean) =>
+    db.notifications.push({ id: uid(), account, type, title, body, consultation_id: cid, created_at: typeof t === 'number' ? iso(t) : t, read_at: read ? (typeof t === 'number' ? iso(t) : t) : null })
+  N('patient:p-karimov', 'message.new', 'Yangi xabar', 'Ilovani ochib oʻqing', 'c1', now - 33 * MIN, false)
+  N('patient:p-karimov', 'consultation.accepted', 'Shifokor suhbatni boshladi', 'Ilovani ochib oʻqing', 'c1', now - 48 * MIN, false)
+  N('patient:p-karimov', 'payment.paid', 'Toʻlov qabul qilindi', '120 000 soʻm', 'c1', now - 69 * MIN, true)
+  N('patient:p-karimov', 'record.signed', 'Shifokor xulosasi tayyor', 'Ilovani ochib oʻqing', 'c0', '2026-08-05T10:40:00.000Z', true)
+  N('patient:p-karimov', 'consultation.referred', 'Sizga boshqa shifokor biriktirildi', 'Ilovani ochib oʻqing', 'c0', '2026-08-05T09:10:00.000Z', true)
+  N('doctor:dn', 'payment.paid', 'Yangi bemor navbatda', 'Onlayn konsultatsiya', 'q129', now - 3 * MIN, false)
+  N('doctor:dn', 'message.new', 'Yangi xabar', 'Ilovani ochib oʻqing', 'a120', now - 50 * MIN, false)
+  N('doctor:dn', 'payment.paid', 'Yangi bemor navbatda', 'Onlayn konsultatsiya', 'q128', now - 12 * MIN, true)
+  N('doctor:dn', 'payment.paid', 'Yangi bemor navbatda', 'Onlayn konsultatsiya', 'q127', now - 34 * MIN, true)
+  N('doctor:rd', 'consultation.referred', 'Yangi bemor yoʻnaltirildi', 'Bosh shifokordan', 'r131', now - 72 * MIN, false)
+  N('doctor:rd', 'message.new', 'Yangi xabar', 'Ilovani ochib oʻqing', 'r130', now - 40 * MIN, false)
+  return db
+}
+
+let db: DB = load()
+function load(): DB {
+  try {
+    const raw = localStorage.getItem(LS_DB)
+    if (raw) { const d = JSON.parse(raw) as DB; if (d && d.v === 3) return d }
+  } catch { /* storage blocked: fall back to fresh data */ }
+  const fresh = seed()
+  try { localStorage.setItem(LS_DB, JSON.stringify(fresh)) } catch { /* private mode */ }
+  return fresh
+}
+function save() { try { localStorage.setItem(LS_DB, JSON.stringify(db)) } catch { /* private mode */ } }
+
+/* ---------- events (stand-in for the WebSocket); another tab's write arrives as "sync" ---------- */
+type Listener = (e: ServerEvent) => void
+const listeners = new Set<Listener>()
+export function subscribe(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
+function emit(e: ServerEvent) { listeners.forEach(fn => { try { fn(e) } catch (err) { console.error(err) } }) }
+window.addEventListener('storage', e => { if (e.key === LS_DB) { db = load(); emit({ type: 'sync' }) } })
+
+/* ---------- helpers ---------- */
+class HttpError extends Error {
+  status: number
+  body: ApiError
+  constructor(status: number, body: ApiError) { super(body.detail); this.status = status; this.body = body }
+}
+export function isApiError(e: unknown): e is HttpError { return e instanceof HttpError }
+const fail = (status: number, code: string, detail: string): never => { throw new HttpError(status, { code, detail }) }
+const delay = (ms = 240 + Math.random() * 200) => new Promise(r => setTimeout(r, ms))
+
+type Who = { type: 'patient' | 'doctor' | 'admin'; id: string }
+function session(): Who | null {
+  try {
+    const t = sessionStorage.getItem(SS_TOKEN)
+    const m = t && t.match(/^mock:(patient|doctor|admin):(.+)$/)
+    return m ? { type: m[1] as Who['type'], id: m[2] } : null
+  } catch { return null }
+}
+function setSession(w: Who | null) { try { if (w) sessionStorage.setItem(SS_TOKEN, `mock:${w.type}:${w.id}`); else sessionStorage.removeItem(SS_TOKEN) } catch { /* ignore */ } }
+function me(): PatientRow {
+  const s = session()
+  const p = s?.type === 'patient' ? db.patients.find(x => x.id === s.id) : null
+  if (!p) return fail(401, 'not_authenticated', 'Qayta kiring.')
+  if (!p.is_active) return fail(403, 'account_closed', 'Hisob yopilgan.')
+  return p
+}
+function meDoctor(): DoctorRow {
+  const s = session()
+  const d = s?.type === 'doctor' ? db.doctors.find(x => x.id === s.id) : null
+  if (!d) return fail(401, 'not_authenticated', 'Qayta kiring.')
+  if (!d.is_active) return fail(403, 'account_inactive', 'Hisob faol emas. Admin bilan bogʻlaning.')
+  db.doctor_seen_at = Date.now()
+  return d
+}
+const ymdLocal = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+function meAdmin(): AdminRow {
+  const s = session()
+  const a = s?.type === 'admin' ? db.admins.find(x => x.id === s.id) : null
+  return a ?? fail(401, 'not_authenticated', 'Qayta kiring.')
+}
+const serviceOut = (s: ServiceRow): Service => ({ id: s.id, code: s.code, kind: s.kind, name: s.name, price_tiyin: s.price_tiyin, is_active: s.is_active })
+type DoctorAt = DoctorRow & { created_at?: string }
+const adminDoctorOut = (d: DoctorAt): AdminDoctor => ({ ...pub(d), phone: d.phone, created_at: d.created_at ?? '2025-09-01T08:00:00.000Z' })
+function checkDoctor(d: { full_name: string; phone: string }, id: string | null) {
+  if (d.full_name.trim().split(/\s+/).length < 2) fail(422, 'name_required', 'Familiya va ismni yozing.')
+  if (!PHONE_RE.test(d.phone)) fail(422, 'phone_invalid', 'Raqam toʻliq emas: 9 ta raqam kiriting.')
+  if (db.doctors.some(x => x.phone === d.phone && x.id !== id)) fail(409, 'phone_taken', 'Bu raqam bilan boshqa shifokor bor.')
+}
+function age(birth: string) {
+  const b = new Date(birth + 'T00:00:00'), n = new Date()
+  let a = n.getFullYear() - b.getFullYear()
+  if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--
+  return a
+}
+const doctor = (id: string | null): Doctor | null => { const d = db.doctors.find(x => x.id === id); return d ? pub(d) : null }
+const peerRead = (c: ConsultationRow) => Math.max(0, ...Object.values(c.doctor_reads))
+function patientOut(p: PatientRow): Patient { const { password: _pw, ...rest } = p; void _pw; return { ...rest, age: age(p.birth_date) } }
+function doctorMeOut(d: DoctorRow): DoctorMe { return { ...pub(d), phone: d.phone, totp_enabled: d.totp_enabled } }
+function consultationOut(c: ConsultationRow): Consultation {
+  const pay = [...db.payments].reverse().find(x => x.consultation_id === c.id) ?? null
+  return {
+    id: c.id, kind: c.kind, parent_id: c.parent_id, service_id: c.service_id, service_name: db.services.find(s => s.id === c.service_id)?.name ?? '',
+    status: c.status, outcome: c.outcome, cancel_reason: c.cancel_reason, complaint: c.complaint, price_tiyin: c.price_tiyin,
+    doctor: doctor(c.doctor_id), doctors: c.doctor_ids.map(doctor).filter((d): d is Doctor => !!d), referred: c.doctor_ids.length > 1,
+    scheduled_at: c.scheduled_at, created_at: c.created_at,
+    expires_at: c.status === 'pending_payment' ? iso(Date.parse(c.created_at) + DAY) : null,
+    completed_at: c.completed_at, reg_number: c.reg_number,
+    payment: pay ? { id: pay.id, provider: pay.provider, status: pay.status, provider_active: pay.provider_active, paid_at: pay.paid_at } : null,
+    last_seq: c.last_seq, patient_read_seq: c.patient_read_seq, peer_read_seq: peerRead(c),
+    unread_count: db.messages.filter(m => m.consultation_id === c.id && m.sender_type === 'doctor' && m.seq > c.patient_read_seq).length,
+    record_id: c.record_id,
+  }
+}
+function casePatient(id: string): CasePatient {
+  const p = db.patients.find(x => x.id === id)!
+  return { id: p.id, full_name: p.full_name, age: age(p.birth_date), gender: p.gender, phone: p.phone }
+}
+function caseOut(c: ConsultationRow, viewer: string): DoctorCase {
+  const now = Date.now()
+  const msgs = db.messages.filter(m => m.consultation_id === c.id).sort((a, b) => a.seq - b.seq)
+  const myRead = c.doctor_reads[viewer] ?? 0
+  const last = msgs[msgs.length - 1]
+  const myLast = [...msgs].reverse().find(m => m.sender_type === 'doctor' && m.sender_id === viewer && m.kind !== 'record')
+  const parent = c.parent_id ? db.consultations.find(x => x.id === c.parent_id) : null
+  const prec = parent?.record_id ? db.records.find(r => r.id === parent.record_id) : null
+  return {
+    id: c.id, kind: c.kind, parent_id: c.parent_id, status: c.status, outcome: c.outcome, cancel_reason: c.cancel_reason, complaint: c.complaint,
+    price_tiyin: c.price_tiyin, reg_number: c.reg_number, created_at: c.created_at, paid_at: c.paid_at, scheduled_at: c.scheduled_at, completed_at: c.completed_at,
+    patient: casePatient(c.patient_id), doctor: doctor(c.doctor_id), doctors: c.doctor_ids.map(doctor).filter((d): d is Doctor => !!d),
+    referred: c.doctor_ids.length > 1, refer_note: c.refer_note,
+    wait_min: c.status === 'paid' && c.kind === 'online' && c.paid_at ? Math.max(0, Math.floor((now - Date.parse(c.paid_at)) / MIN)) : null,
+    unread: msgs.filter(m => m.sender_type === 'patient' && m.seq > myRead).length,
+    last: last ? { kind: last.kind, body: last.body, at: last.created_at, from: last.sender_type, mine: last.sender_type === 'doctor' && last.sender_id === viewer } : null,
+    patient_unseen_min: c.status === 'in_progress' && myLast && myLast.seq > c.patient_read_seq ? Math.floor((now - Date.parse(myLast.created_at)) / MIN) : null,
+    my_read_seq: myRead, patient_read_seq: c.patient_read_seq, last_seq: c.last_seq, record_id: c.record_id,
+    new_referral: c.status === 'in_progress' && c.doctor_id === viewer && c.doctor_ids.length > 1 && !msgs.some(m => m.sender_type === 'doctor' && m.sender_id === viewer),
+    basis: parent ? { date: parent.completed_at ?? parent.created_at, code: prec ? prec.versions[prec.versions.length - 1].diagnosis_code : null } : null,
+  }
+}
+/** Who may open a consultation: its patient, its doctors, and the chief for the paid queue. */
+function access(id: string): { c: ConsultationRow; who: Who } {
+  const s = session()
+  if (!s) return fail(401, 'not_authenticated', 'Qayta kiring.')
+  const c = db.consultations.find(x => x.id === id)
+  if (!c) return fail(404, 'not_found', 'Konsultatsiya topilmadi.')
+  if (s.type === 'patient') { if (c.patient_id !== me().id) fail(404, 'not_found', 'Konsultatsiya topilmadi.') }
+  else {
+    const d = meDoctor()
+    const ok = c.doctor_ids.includes(d.id) || c.doctor_id === d.id || (d.is_chief && c.kind === 'online' && c.status === 'paid')
+    if (!ok) fail(403, 'forbidden', 'Bu bemor sizga biriktirilmagan.')
+  }
+  return { c, who: s }
+}
+function own(id: string) { const { c, who } = access(id); if (who.type !== 'patient') fail(403, 'forbidden', 'Faqat bemor uchun.'); return c }
+function mine(id: string) { const { c, who } = access(id); if (who.type !== 'doctor') fail(403, 'forbidden', 'Faqat shifokor uchun.'); return { c, d: meDoctor() } }
+function notify(account: string, type: AppNotification['type'], title: string, body: string, cid: string | null) {
+  db.notifications.unshift({ id: uid(), account, type, title, body, consultation_id: cid, created_at: iso(Date.now()), read_at: null })
+  emit({ type: 'notification.new' })
+}
+function addMessage(c: ConsultationRow, who: 'patient' | 'doctor', senderId: string, name: string, kind: Message['kind'], body: string | null, file: FileMeta | null, clientId = uid()) {
+  c.last_seq += 1
+  const msg: Message = { id: db.next_msg_id++, consultation_id: c.id, seq: c.last_seq, sender_type: who, sender_id: senderId, sender_name: name, kind, body, file, client_msg_id: clientId, created_at: iso(Date.now()) }
+  db.messages.push(msg)
+  if (who === 'doctor') c.doctor_reads[senderId] = c.last_seq
+  if (who === 'patient' && !doctorOnline()) db.read_due.push({ consultation_id: c.id, seq: msg.seq, at: Date.now() + 4000 })
+  if (who === 'patient' && c.doctor_id) notify('doctor:' + c.doctor_id, 'message.new', 'Yangi xabar', 'Ilovani ochib oʻqing', c.id)
+  if (who === 'doctor' && kind !== 'record') notify('patient:' + c.patient_id, 'message.new', 'Yangi xabar', 'Ilovani ochib oʻqing', c.id)
+  emit({ type: 'message.new', consultation_id: c.id, seq: msg.seq })
+  return msg
+}
+const doctorOnline = () => Date.now() - db.doctor_seen_at < 10 * MIN
+const nextReg = () => `${new Date().getFullYear()}-${String(++db.reg_counter).padStart(6, '0')}`
+const chief = () => db.doctors.find(d => d.is_chief && d.is_active)!
+
+/* ---------- time-driven transitions: payment webhook, the chief alone, expiry, the other side reading ---------- */
+function tick() {
+  const now = Date.now()
+  let changed = false
+  for (const pay of db.payments) {
+    if (pay.status === 'pending' && pay.complete_due && pay.complete_due <= now) {
+      const c = db.consultations.find(x => x.id === pay.consultation_id)
+      if (!c || c.status !== 'pending_payment') { pay.status = 'cancelled'; pay.complete_due = null; continue }
+      pay.status = 'paid'; pay.paid_at = iso(now); pay.provider_active = false; pay.complete_due = null
+      c.status = 'paid'; c.paid_at = pay.paid_at; c.reg_number = nextReg()
+      c.accept_due = now + 15_000
+      notify('patient:' + c.patient_id, 'payment.paid', 'Toʻlov qabul qilindi', `${String(pay.amount_tiyin / 100).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} soʻm`, c.id)
+      notify('doctor:' + chief().id, 'payment.paid', 'Yangi bemor navbatda', 'Onlayn konsultatsiya', c.id)
+      emit({ type: 'payment.status', payment_id: pay.id }); emit({ type: 'consultation.status', consultation_id: c.id })
+      changed = true
+    }
+  }
+  for (const c of db.consultations) {
+    if (c.status === 'paid' && c.kind === 'online' && c.accept_due && c.accept_due <= now && !doctorOnline()) {
+      const ch = chief()
+      c.status = 'in_progress'; c.doctor_id = ch.id; c.doctor_ids = [ch.id]; c.accept_due = null
+      addMessage(c, 'doctor', ch.id, ch.full_name, 'text', 'Assalomu alaykum. Murojaatingizni oʻqidim. Bir nechta savol beraman.', null)
+      notify('patient:' + c.patient_id, 'consultation.accepted', 'Shifokor suhbatni boshladi', 'Ilovani ochib oʻqing', c.id)
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      changed = true
+    }
+    if (c.status === 'pending_payment' && Date.parse(c.created_at) + DAY <= now) {
+      c.status = 'expired'; emit({ type: 'consultation.status', consultation_id: c.id }); changed = true
+    }
+  }
+  const due = db.read_due.filter(r => r.at <= now)
+  if (due.length) {
+    db.read_due = db.read_due.filter(r => r.at > now)
+    for (const r of due) {
+      const c = db.consultations.find(x => x.id === r.consultation_id)
+      if (c && c.status === 'in_progress' && c.doctor_id && r.seq > (c.doctor_reads[c.doctor_id] ?? 0)) { c.doctor_reads[c.doctor_id] = r.seq; emit({ type: 'message.read', consultation_id: c.id }) }
+    }
+    changed = true
+  }
+  return changed
+}
+setInterval(() => { db = load(); if (tick()) save() }, 1000)
+
+async function call<T>(fn: () => T, ms?: number): Promise<T> {
+  await delay(ms)
+  db = load(); tick()
+  const out = fn(); save()
+  return structuredClone(out)
+}
+
+/* ---------- endpoints ---------- */
+const PHONE_RE = /^\+998\d{9}$/
+function checkLogin(phone: string, ok: boolean) {
+  const now = Date.now()
+  db.failed_logins = db.failed_logins.filter(f => now - f.at < 15 * MIN)
+  const fails = db.failed_logins.filter(f => f.phone === phone)
+  if (fails.length >= 5) {
+    const until = new Date(fails[0].at + 15 * MIN)
+    fail(429, 'too_many_attempts', `${until.getHours()}:${String(until.getMinutes()).padStart(2, '0')}`)
+  }
+  if (!ok) { db.failed_logins.push({ phone, at: now }); fail(401, 'invalid_credentials', String(4 - fails.length)) }
+}
+function signRecord(c: ConsultationRow, d: DoctorRow, outcome: Outcome, followUp: string | null) {
+  const dr = c.draft
+  if (!dr || !dr.diagnosis_code.trim() || !dr.diagnosis_text.trim() || !dr.treatment.trim()) fail(422, 'draft_incomplete', 'Avval tashxis kodi, tashxis matni va tavsiyani yozing.')
+  if (outcome === 'clinic_follow_up' && (!followUp || Date.parse(followUp) <= Date.now())) fail(422, 'follow_up_required', 'Qayta koʻrik sanasi va vaqtini tanlang.')
+  const t = iso(Date.now())
+  const r: MedicalRecord = { id: 'r-' + uid(), consultation_id: c.id, reg_number: c.reg_number ?? '', signed_at: t, current_version: 1,
+    versions: [{ version: 1, complaints: dr!.complaints.trim(), anamnesis: dr!.anamnesis.trim(), diagnosis_code: dr!.diagnosis_code.trim().toUpperCase(), diagnosis_text: dr!.diagnosis_text.trim(),
+      treatment: dr!.treatment.trim(), follow_up_at: outcome === 'clinic_follow_up' ? followUp : null, author: pub(d), reason: null, created_at: t }] }
+  db.records.push(r)
+  c.status = 'completed'; c.completed_at = t; c.outcome = outcome; c.record_id = r.id; c.draft = null
+  addMessage(c, 'doctor', d.id, d.full_name, 'record', null, null)
+  let visit: ConsultationRow | null = null
+  if (outcome === 'clinic_follow_up' && followUp) {
+    visit = { id: 'v-' + uid(), patient_id: c.patient_id, kind: 'clinic', parent_id: c.id, service_id: 'svc-clinic', status: 'paid', outcome: null, cancel_reason: null,
+      complaint: c.complaint, price_tiyin: db.services.find(s => s.kind === 'clinic')?.price_tiyin ?? 0, doctor_id: d.id, doctor_ids: [d.id], scheduled_at: followUp, created_at: t, paid_at: t, completed_at: null,
+      reg_number: nextReg(), last_seq: 0, patient_read_seq: 0, doctor_reads: {}, record_id: null, accept_due: null, refer_note: null, draft: null }
+    db.consultations.push(visit)
+  }
+  notify('patient:' + c.patient_id, 'record.signed', 'Shifokor xulosasi tayyor', 'Ilovani ochib oʻqing', c.id)
+  emit({ type: 'consultation.status', consultation_id: c.id })
+  return { record_id: r.id, reg_number: c.reg_number, visit_at: visit?.scheduled_at ?? null }
+}
+
+export const mock = {
+  auth: {
+    /** POST /auth/patient/login/ — 5 failed attempts in 15 minutes lock the phone. */
+    login: (phone: string, password: string, totp?: string) => call((): Session | { totp_required: true } => {
+      const p = db.patients.find(x => x.phone === phone)
+      checkLogin(phone, !!p && p.password === password)
+      if (!p!.is_active) fail(403, 'account_closed', 'Hisob yopilgan. Qayta ochish uchun klinikaga murojaat qiling.')
+      if (p!.totp_enabled && !totp) return { totp_required: true }
+      if (p!.totp_enabled && !/^\d{6}$/.test(totp ?? '')) fail(401, 'invalid_totp', 'Kod notoʻgʻri.')
+      setSession({ type: 'patient', id: p!.id })
+      return { account_type: 'patient', access_token: 'mock' }
+    }),
+    /** POST /auth/doctor/login/ — same rules, the doctors table. */
+    doctorLogin: (phone: string, password: string, totp?: string) => call((): Session | { totp_required: true } => {
+      const d = db.doctors.find(x => x.phone === phone)
+      checkLogin(phone, !!d && d.password === password)
+      if (!d!.is_active) fail(403, 'account_inactive', 'Hisob faol emas. Admin bilan bogʻlaning.')
+      if (d!.totp_enabled && !totp) return { totp_required: true }
+      if (d!.totp_enabled && !/^\d{6}$/.test(totp ?? '')) fail(401, 'invalid_totp', 'Kod notoʻgʻri.')
+      setSession({ type: 'doctor', id: d!.id }); db.doctor_seen_at = Date.now()
+      return { account_type: 'doctor', access_token: 'mock' }
+    }),
+    /** POST /auth/patient/register/ — the phone is not verified. */
+    register: (input: RegisterInput) => call((): Session => {
+      if (!PHONE_RE.test(input.phone)) fail(422, 'phone_invalid', 'Raqam toʻliq emas: 9 ta raqam kiriting.')
+      if (input.password.length < 8) fail(422, 'password_short', 'Parol kamida 8 belgidan iborat boʻlsin.')
+      if (!input.consent) fail(422, 'consent_required', 'Davom etish uchun rozilikni belgilang.')
+      if (db.patients.some(x => x.phone === input.phone)) fail(409, 'phone_taken', 'Bu raqam bilan hisob bor. Kiring yoki parolni tiklang.')
+      const p: PatientRow = { id: 'p-' + uid(), full_name: input.full_name.trim(), phone: input.phone, birth_date: input.birth_date, gender: input.gender,
+        totp_enabled: false, is_active: true, consent_version: 1, consent_accepted_at: iso(Date.now()), password: input.password }
+      db.patients.push(p)
+      setSession({ type: 'patient', id: p.id })
+      return { account_type: 'patient', access_token: 'mock' }
+    }),
+    /** POST /auth/password/reset/ — the one-time code comes from the clinic admin, valid 15 minutes. */
+    resetPassword: (phone: string, code: string, password: string) => call(() => {
+      const acc = db.patients.find(x => x.phone === phone) ?? db.doctors.find(x => x.phone === phone)
+      if (!acc || code !== TEST_LOGIN.resetCode) fail(400, 'invalid_code', 'Kod notoʻgʻri yoki eskirgan. Klinikadan yangi kod soʻrang.')
+      if (password.length < 8) fail(422, 'password_short', 'Parol kamida 8 belgidan iborat boʻlsin.')
+      acc!.password = password
+      return { ok: true }
+    }),
+    logout: () => call(() => { setSession(null); return { ok: true } }, 150),
+    /** POST /auth/admin/login/ — the admins table. */
+    adminLogin: (phone: string, password: string) => call((): Session => {
+      const a = db.admins.find(x => x.phone === phone)
+      checkLogin(phone, !!a && a.password === password)
+      setSession({ type: 'admin', id: a!.id })
+      return { account_type: 'admin', access_token: 'mock' }
+    }),
+    sessionType: (): 'patient' | 'doctor' | 'admin' | null => session()?.type ?? null,
+  },
+  me: {
+    get: () => call(() => patientOut(me()), 150),
+    update: (patch: { full_name: string; birth_date: string }) => call(() => { const p = me(); p.full_name = patch.full_name.trim(); p.birth_date = patch.birth_date; return patientOut(p) }),
+    close: () => call(() => { const p = me(); p.is_active = false; setSession(null); return { ok: true } }),
+    totpSetup: () => call(() => ({ secret: 'JBSW Y3DP EHPK 3PXP' })),
+    totpEnable: (code: string) => call(() => { if (!/^\d{6}$/.test(code)) fail(422, 'invalid_totp', '6 xonali kodni kiriting.'); const p = me(); p.totp_enabled = true; return patientOut(p) }),
+    totpDisable: () => call(() => { const p = me(); p.totp_enabled = false; return patientOut(p) }),
+  },
+  services: { list: () => call(() => db.services.filter(s => s.is_active).map(serviceOut), 120) },
+  doctors: { list: () => call(() => db.doctors.filter(d => d.is_active).map(pub), 150) },
+  consultations: {
+    list: () => call(() => { const p = me(); return db.consultations.filter(c => c.patient_id === p.id).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(consultationOut) }, 200),
+    get: (id: string) => call(() => consultationOut(own(id)), 150),
+    /** POST /consultations/ — status pending_payment; one open order per service. */
+    create: (service_id: string, complaint: string) => call(() => {
+      const p = me()
+      const svc = db.services.find(s => s.id === service_id && s.is_active) ?? fail(404, 'service_not_found', 'Xizmat topilmadi.')
+      if (complaint.trim().length < 3) fail(422, 'complaint_required', 'Shikoyatingizni qisqa yozing.')
+      const open = db.consultations.find(c => c.patient_id === p.id && c.service_id === service_id && c.status === 'pending_payment')
+      if (open) { open.complaint = complaint.trim(); return consultationOut(open) }
+      const c: ConsultationRow = { id: 'c-' + uid(), patient_id: p.id, kind: 'online', parent_id: null, service_id, status: 'pending_payment', outcome: null, cancel_reason: null,
+        complaint: complaint.trim(), price_tiyin: svc.price_tiyin, doctor_id: null, doctor_ids: [], scheduled_at: null, created_at: iso(Date.now()), paid_at: null,
+        completed_at: null, reg_number: null, last_seq: 0, patient_read_seq: 0, doctor_reads: {}, record_id: null, accept_due: null, refer_note: null, draft: null }
+      db.consultations.push(c)
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return consultationOut(c)
+    }),
+    /** POST /consultations/{id}/cancel/ — only before the chat starts; an active Payme transaction blocks it. */
+    cancel: (id: string) => call(() => {
+      const c = own(id)
+      if (!['pending_payment', 'paid'].includes(c.status)) fail(409, 'chat_started', 'Suhbat boshlangan: endi bekor qilib boʻlmaydi.')
+      const active = db.payments.find(x => x.consultation_id === id && x.status === 'pending' && x.provider_active)
+      if (active) fail(409, 'payment_in_progress', 'Payme sahifasida toʻlov boshlangan. Hozir bekor qilib boʻlmaydi.')
+      db.payments.filter(x => x.consultation_id === id && x.status === 'pending').forEach(x => { x.status = 'cancelled'; x.complete_due = null })
+      c.status = 'cancelled'; c.cancel_reason = c.paid_at ? 'refund' : 'patient'
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return consultationOut(c)
+    }),
+    /** POST /consultations/{id}/read/ — the patient's or this doctor's last read seq. */
+    markRead: (id: string, seq: number) => call(() => {
+      const { c, who } = access(id)
+      if (who.type === 'patient') { if (seq > c.patient_read_seq) { c.patient_read_seq = Math.min(seq, c.last_seq); emit({ type: 'message.read', consultation_id: c.id }) } }
+      else if (seq > (c.doctor_reads[who.id] ?? 0)) { c.doctor_reads[who.id] = Math.min(seq, c.last_seq); emit({ type: 'message.read', consultation_id: c.id }) }
+      return { ok: true }
+    }, 60),
+  },
+  payments: {
+    /** POST /consultations/{id}/payments/ — returns the provider checkout link. Here the "webhook" lands after ~3 s. */
+    create: (consultation_id: string, provider: PaymentProvider) => call((): Payment => {
+      const c = own(consultation_id)
+      if (c.status !== 'pending_payment') fail(409, 'not_payable', 'Bu buyurtma toʻlovni kutmayapti.')
+      const svc = db.services.find(s => s.id === c.service_id)
+      if (svc && (!svc.ikpu_code || !svc.package_code)) fail(409, 'fiscal_data_missing', 'Xizmatda fiskal maʼlumot (IKPU va qadoq kodi) yoʻq. Administratorga murojaat qiling.')
+      const p: PaymentRow = { id: 'pay-' + uid(), order_no: 'O-' + c.id.slice(-6), consultation_id: c.id, provider, amount_tiyin: c.price_tiyin, status: 'pending', paid_at: null,
+        checkout_url: provider === 'payme' ? 'https://checkout.paycom.uz/' : 'https://my.click.uz/services/pay', provider_active: provider === 'payme', complete_due: Date.now() + 3000 }
+      p.created_at = iso(Date.now())
+      db.payments.push(p)
+      const { provider_active: _a, complete_due: _d, ...out } = p; void _a; void _d
+      return out
+    }),
+    get: (id: string) => call((): Payment => {
+      const p = db.payments.find(x => x.id === id) ?? fail(404, 'not_found', 'Toʻlov topilmadi.')
+      own(p.consultation_id)
+      const { provider_active: _a, complete_due: _d, ...out } = p; void _a; void _d
+      return out
+    }, 120),
+  },
+  messages: {
+    /** GET /consultations/{id}/messages/?after_seq= — any participant. */
+    list: (cid: string, after_seq = 0) => call(() => { access(cid); return db.messages.filter(m => m.consultation_id === cid && m.seq > after_seq).sort((a, b) => a.seq - b.seq) }, 160),
+    /** POST /consultations/{id}/messages/ — the patient from paid on, a doctor while in_progress; read-only after completed. */
+    send: (cid: string, input: { client_msg_id: string; kind: 'text' | 'voice' | 'file'; body?: string; file?: FileMeta }) => call(() => {
+      const { c, who } = access(cid)
+      const open = who.type === 'patient' ? ['paid', 'in_progress'].includes(c.status) : c.status === 'in_progress'
+      if (!open) fail(409, 'chat_closed', c.status === 'completed' ? 'Konsultatsiya yakunlangan: suhbat faqat oʻqish uchun.' : who.type === 'patient' ? 'Suhbat toʻlovdan keyin ochiladi.' : 'Avval bemorni qabul qiling.')
+      const dup = db.messages.find(m => m.consultation_id === cid && m.client_msg_id === input.client_msg_id)
+      if (dup) return dup
+      if (who.type === 'patient') { const p = me(); return addMessage(c, 'patient', p.id, p.full_name, input.kind, input.body?.trim() || null, input.file ?? null, input.client_msg_id) }
+      const d = meDoctor()
+      if (!c.doctor_ids.includes(d.id)) fail(403, 'forbidden', 'Bu bemor sizga biriktirilmagan.')
+      return addMessage(c, 'doctor', d.id, d.full_name, input.kind, input.body?.trim() || null, input.file ?? null, input.client_msg_id)
+    }, 380),
+  },
+  files: {
+    /** POST /files/ — JPEG, PNG, WEBP, PDF, AAC/M4A, Ogg/Opus; 25 MB. */
+    /* Small files (voice notes, photos) are kept as data: URLs so they still open after a reload and in the other tab;
+       a blob: link only lives as long as the page that made it. */
+    upload: async (file: File) => {
+      const url = file.size <= 1_500_000 ? await new Promise<string>(res => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => res(URL.createObjectURL(file)); r.readAsDataURL(file) }) : URL.createObjectURL(file)
+      return call((): FileMeta => {
+        const type = file.type.split(';')[0]
+        const ok = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'audio/aac', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/webm'].includes(type)
+        if (!ok) fail(415, 'file_type', 'Bu turdagi fayl qabul qilinmaydi: rasm yoki PDF yuboring.')
+        if (file.size > 25 * 1024 * 1024) fail(413, 'file_too_large', 'Fayl 25 MB dan katta.')
+        return { id: 'f-' + uid(), name: file.name, mime: type, size: file.size, url }
+      }, 600)
+    },
+  },
+  records: {
+    /** GET /patients/{id}/history/ — only signed records reach the patient. */
+    history: () => call(() => { const p = me(); const ids = db.consultations.filter(c => c.patient_id === p.id).map(c => c.id); return db.records.filter(r => ids.includes(r.consultation_id)).sort((a, b) => b.signed_at.localeCompare(a.signed_at)) }, 200),
+    get: (id: string) => call(() => { const r = db.records.find(x => x.id === id) ?? fail(404, 'not_found', 'Xulosa topilmadi.'); access(r.consultation_id); return r }, 160),
+  },
+  notifications: {
+    list: () => call(() => { const s = session(); const acc = s ? `${s.type}:${s.id}` : ''; return db.notifications.filter(n => n.account === acc).map(({ account: _a, ...n }) => { void _a; return n }) }, 160),
+    unreadCount: () => call(() => { const s = session(); const acc = s ? `${s.type}:${s.id}` : ''; return db.notifications.filter(n => n.account === acc && !n.read_at).length }, 60),
+    read: (id: string) => call(() => { const n = db.notifications.find(x => x.id === id); if (n && !n.read_at) n.read_at = iso(Date.now()); return { ok: true } }, 60),
+  },
+  doctor: {
+    me: () => call(() => doctorMeOut(meDoctor()), 150),
+    totpEnable: (code: string) => call(() => { if (!/^\d{6}$/.test(code)) fail(422, 'invalid_totp', '6 xonali kodni kiriting.'); const d = meDoctor(); d.totp_enabled = true; return doctorMeOut(d) }),
+    totpDisable: () => call(() => { const d = meDoctor(); d.totp_enabled = false; return doctorMeOut(d) }),
+    /** GET /doctor/queue/ — the chief: new paid consultations; a specialist: referrals; both: chats and the clinic schedule. */
+    queue: () => call((): DoctorQueue => {
+      const d = meDoctor()
+      const online = db.consultations.filter(c => c.kind === 'online')
+      const out = (cs: ConsultationRow[]) => cs.map(c => caseOut(c, d.id))
+      const mineActive = online.filter(c => c.status === 'in_progress' && c.doctor_ids.includes(d.id))
+      const queue = d.is_chief
+        ? online.filter(c => c.status === 'paid').sort((a, b) => (a.paid_at ?? '').localeCompare(b.paid_at ?? ''))
+        : mineActive.filter(c => c.doctor_id === d.id && !db.messages.some(m => m.consultation_id === c.id && m.sender_type === 'doctor' && m.sender_id === d.id))
+      const active = mineActive.filter(c => !queue.includes(c)).sort((a, b) => lastAt(b).localeCompare(lastAt(a)))
+      const from = Date.now() - 7 * DAY, to = Date.now() + 21 * DAY
+      const visits = db.consultations.filter(c => c.kind === 'clinic' && c.doctor_id === d.id && c.scheduled_at && Date.parse(c.scheduled_at) > from && Date.parse(c.scheduled_at) < to)
+        .sort((a, b) => a.scheduled_at!.localeCompare(b.scheduled_at!))
+      return { queue: out(queue), active: out(active), visits: out(visits) }
+    }, 200),
+    get: (id: string) => call(() => { const { c, d } = mine(id); return caseOut(c, d.id) }, 120),
+    /** POST /consultations/{id}/accept/ — the chief only; the case becomes in_progress with him. */
+    accept: (id: string) => call(() => {
+      const { c, d } = mine(id)
+      if (!d.is_chief) fail(403, 'chief_only', 'Navbatdagi bemorni bosh shifokor qabul qiladi.')
+      if (c.status !== 'paid' || c.kind !== 'online') fail(409, 'not_in_queue', 'Bu bemor navbatda emas.')
+      c.status = 'in_progress'; c.doctor_id = d.id; c.doctor_ids = [d.id]; c.accept_due = null; c.doctor_reads[d.id] = c.last_seq
+      notify('patient:' + c.patient_id, 'consultation.accepted', 'Shifokor suhbatni boshladi', 'Ilovani ochib oʻqing', c.id)
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return caseOut(c, d.id)
+    }),
+    /** POST /consultations/{id}/refer/ — doctor_id and a note; the specialist joins and sees the history. */
+    refer: (id: string, to: string, note: string) => call(() => {
+      const { c, d } = mine(id)
+      if (!d.is_chief) fail(403, 'chief_only', 'Yoʻnaltirishni bosh shifokor qiladi.')
+      if (c.status !== 'in_progress') fail(409, 'bad_state', 'Avval bemorni qabul qiling.')
+      const spec = db.doctors.find(x => x.id === to && x.is_active && !x.is_chief) ?? fail(404, 'doctor_not_found', 'Mutaxassis topilmadi.')
+      if (!c.doctor_ids.includes(spec.id)) c.doctor_ids.push(spec.id)
+      c.doctor_id = spec.id; c.refer_note = note.trim() || null
+      notify('patient:' + c.patient_id, 'consultation.referred', 'Sizga boshqa shifokor biriktirildi', 'Ilovani ochib oʻqing', c.id)
+      notify('doctor:' + spec.id, 'consultation.referred', 'Yangi bemor yoʻnaltirildi', 'Bosh shifokordan', c.id)
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return caseOut(c, d.id)
+    }),
+    /** POST /consultations/{id}/start/ — the patient came to the clinic. */
+    start: (id: string) => call(() => {
+      const { c, d } = mine(id)
+      if (c.kind !== 'clinic' || c.status !== 'paid') fail(409, 'bad_state', 'Bu koʻrik kutilayotgan holatda emas.')
+      c.status = 'in_progress'
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return caseOut(c, d.id)
+    }),
+    /** POST /consultations/{id}/cancel/ with reason no_show. */
+    noShow: (id: string) => call(() => {
+      const { c, d } = mine(id)
+      if (c.kind !== 'clinic' || c.status !== 'paid') fail(409, 'bad_state', 'Bu koʻrik kutilayotgan holatda emas.')
+      c.status = 'cancelled'; c.cancel_reason = 'no_show'
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return caseOut(c, d.id)
+    }),
+    /** GET /consultations/{id}/record/ — the draft; the patient never sees it. */
+    draft: (id: string) => call((): RecordDraft => {
+      const { c } = mine(id)
+      return c.draft ?? { complaints: c.complaint, anamnesis: '', diagnosis_code: '', diagnosis_text: '', treatment: '', saved_at: null }
+    }, 120),
+    /** PUT /consultations/{id}/record/ */
+    saveDraft: (id: string, d: Omit<RecordDraft, 'saved_at'>) => call((): RecordDraft => {
+      const { c } = mine(id)
+      if (c.status === 'completed') fail(409, 'signed', 'Xulosa imzolangan: endi faqat tuzatish kiritiladi.')
+      c.draft = { ...d, saved_at: iso(Date.now()) }
+      return c.draft
+    }, 200),
+    /** POST /consultations/{id}/record/sign/ — signature, outcome and the clinic date. */
+    sign: (id: string, outcome: Outcome, follow_up_at: string | null) => call(() => {
+      const { c, d } = mine(id)
+      if (c.status !== 'in_progress') fail(409, 'bad_state', 'Faqat suhbatdagi konsultatsiya imzolanadi.')
+      if (c.doctor_id !== d.id) fail(403, 'not_responsible', 'Xulosani hozirgi masʼul shifokor imzolaydi.')
+      return signRecord(c, d, outcome, follow_up_at)
+    }, 700),
+    /** GET /patients/{id}/history/ — reading is written to the audit log. */
+    history: (patient_id: string) => call(() => {
+      meDoctor()
+      const ids = db.consultations.filter(c => c.patient_id === patient_id).map(c => c.id)
+      return db.records.filter(r => ids.includes(r.consultation_id)).sort((a, b) => b.signed_at.localeCompare(a.signed_at))
+    }, 180),
+    /** POST /consultations/{id}/record/corrections/ — a new version with a reason; old versions stay. */
+    correct: (record_id: string, patch: { reason: string; treatment: string }) => call(() => {
+      const d = meDoctor()
+      const r = db.records.find(x => x.id === record_id) ?? fail(404, 'not_found', 'Xulosa topilmadi.')
+      access(r.consultation_id)
+      if (patch.reason.trim().length < 3) fail(422, 'reason_required', 'Sababni yozing: u versiya bilan saqlanadi.')
+      const last = r.versions[r.versions.length - 1]
+      r.versions.push({ ...last, version: last.version + 1, treatment: patch.treatment.trim(), reason: patch.reason.trim(), author: pub(d), created_at: iso(Date.now()) })
+      r.current_version = last.version + 1
+      return r
+    }),
+    /** GET /registry/ — date range, doctor, service, name and diagnosis. A specialist sees only own patients. */
+    registry: (f: RegistryFilter) => call((): RegistryEntry[] => {
+      const d = meDoctor()
+      const since = f.days ? Date.now() - f.days * DAY : 0
+      return db.consultations.filter(c => c.reg_number && c.paid_at && Date.parse(c.paid_at) >= since)
+        .filter(c => d.is_chief || c.doctor_ids.includes(d.id))
+        .filter(c => !f.doctor_id || c.doctor_id === f.doctor_id)
+        .filter(c => !f.service || c.kind === f.service)
+        .map(c => {
+          const p = db.patients.find(x => x.id === c.patient_id)!
+          const r = c.record_id ? db.records.find(x => x.id === c.record_id) : null
+          const v = r?.versions[r.versions.length - 1]
+          return { reg_number: c.reg_number!, consultation_id: c.id, registered_at: c.paid_at!, patient_name: p.full_name, patient_age: age(p.birth_date), patient_gender: p.gender,
+            service_kind: c.kind, doctor: doctor(c.doctor_id ?? chief().id), diagnosis_code: v?.diagnosis_code ?? null, diagnosis_text: v?.diagnosis_text ?? null, record_id: r?.id ?? null }
+        })
+        .filter(e => !f.q.trim() || e.patient_name.toLowerCase().includes(f.q.trim().toLowerCase()))
+        .filter(e => !f.diagnosis.trim() || `${e.diagnosis_code ?? ''} ${e.diagnosis_text ?? ''}`.toLowerCase().includes(f.diagnosis.trim().toLowerCase()))
+        .sort((a, b) => b.reg_number.localeCompare(a.reg_number))
+    }, 220),
+    /** Test panel only: the patient-side step the doctor panel cannot do itself. */
+    simulateNewPatient: () => call(() => {
+      const free = db.patients.filter(p => p.id !== 'p-karimov' && !db.consultations.some(c => c.patient_id === p.id && ['pending_payment', 'paid'].includes(c.status)))
+      const p = free[Math.floor(Math.random() * free.length)] ?? fail(409, 'no_patient', 'Namuna bemorlar tugadi.')
+      const t = Date.now()
+      const c: ConsultationRow = { id: 'c-' + uid(), patient_id: p.id, kind: 'online', parent_id: null, service_id: 'svc-online', status: 'paid', outcome: null, cancel_reason: null,
+        complaint: ['Bosh ogʻrigʻi, ikki kundan beri', 'Bosh aylanishi, ertalab kuchli', 'Qoʻl uvishishi, kechasi'][Math.floor(Math.random() * 3)], price_tiyin: 12_000_000,
+        doctor_id: null, doctor_ids: [], scheduled_at: null, created_at: iso(t), paid_at: iso(t), completed_at: null, reg_number: nextReg(), last_seq: 0, patient_read_seq: 0,
+        doctor_reads: {}, record_id: null, accept_due: null, refer_note: null, draft: null }
+      db.consultations.push(c)
+      db.payments.push({ id: 'pay-' + c.id, order_no: 'O-' + c.id.slice(-6), consultation_id: c.id, provider: 'click', amount_tiyin: c.price_tiyin, status: 'paid', paid_at: c.paid_at, checkout_url: '', provider_active: false, complete_due: null })
+      notify('doctor:' + chief().id, 'payment.paid', 'Yangi bemor navbatda', 'Onlayn konsultatsiya', c.id)
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return { ok: true }
+    }),
+  },
+  /** The admin panel (/admin/*): accounts, services, payments and figures — no medical data. */
+  admin: {
+    me: () => call((): AdminMe => { const a = meAdmin(); return { id: a.id, full_name: a.full_name, phone: a.phone } }, 120),
+    /** GET /admin/reports/summary/ — default range: the last 30 days, today included. */
+    summary: (days = 30) => call((): ReportSummary => {
+      meAdmin()
+      const to = Date.now(), from = new Date(to - (days - 1) * DAY); from.setHours(0, 0, 0, 0)
+      const inRange = (s: string | null | undefined) => !!s && Date.parse(s) >= from.getTime() && Date.parse(s) <= to
+      const cs = db.consultations.filter(c => inRange(c.created_at))
+      const count = (f: (c: ConsultationRow) => string) => cs.reduce<Record<string, number>>((a, c) => { a[f(c)] = (a[f(c)] ?? 0) + 1; return a }, {})
+      const paid = db.payments.filter(x => ['paid', 'refunded', 'refund_pending'].includes(x.status) && inRange(x.paid_at))
+      const refunded = db.payments.filter(x => (x.status as string) === 'refunded' && inRange(x.cancelled_at))
+      const unanswered = db.consultations.filter(c => c.status === 'in_progress' || c.status === 'paid').filter(c => {
+        const last = [...db.messages].reverse().find(m => m.consultation_id === c.id)
+        return last?.sender_type === 'patient'
+      }).length
+      return {
+        date_from: ymdLocal(from.getTime()), date_to: ymdLocal(to),
+        consultations: { total: cs.length, by_status: count(c => c.status), by_kind: count(c => c.kind) },
+        payments: {
+          paid: { count: paid.length, amount_tiyin: paid.reduce((s, x) => s + x.amount_tiyin, 0) },
+          refunded: { count: refunded.length, amount_tiyin: refunded.reduce((s, x) => s + x.amount_tiyin, 0) },
+          refund_pending_count: db.payments.filter(x => (x.status as string) === 'refund_pending').length,
+        },
+        new_patients: db.patients.filter(x => inRange(x.consent_accepted_at)).length,
+        active_doctors: db.doctors.filter(d => d.is_active).length,
+        unanswered_messages: unanswered,
+      }
+    }, 200),
+    doctors: {
+      list: () => call(() => { meAdmin(); return db.doctors.map(adminDoctorOut) }, 160),
+      create: (input: AdminDoctorInput) => call((): AdminDoctor => {
+        meAdmin(); checkDoctor(input, null)
+        if (!input.password || input.password.length < 8) fail(422, 'password_short', 'Parol kamida 8 belgidan iborat boʻlsin.')
+        if (input.is_chief) db.doctors.forEach(d => { d.is_chief = false })
+        const d: DoctorAt = { id: 'd-' + uid().slice(0, 8), full_name: input.full_name.trim(), phone: input.phone, specialty: input.specialty, bio: input.bio?.trim() || null,
+          is_chief: input.is_chief, is_active: true, password: input.password!, totp_enabled: false, created_at: iso(Date.now()) }
+        db.doctors.push(d); emit({ type: 'sync' })
+        return adminDoctorOut(d)
+      }),
+      update: (id: string, patch: Partial<AdminDoctorInput> & { is_active?: boolean }) => call((): AdminDoctor => {
+        meAdmin()
+        const d = db.doctors.find(x => x.id === id) ?? fail(404, 'not_found', 'Shifokor topilmadi.')
+        checkDoctor({ full_name: patch.full_name ?? d.full_name, phone: patch.phone ?? d.phone }, id)
+        if (patch.password !== undefined && patch.password.length < 8) fail(422, 'password_short', 'Parol kamida 8 belgidan iborat boʻlsin.')
+        if (patch.is_chief === false && d.is_chief) fail(409, 'chief_required', 'Klinikada bosh shifokor boʻlishi kerak: avval boshqasini bosh shifokor qiling.')
+        if (patch.is_active === false && d.is_chief) fail(409, 'chief_required', 'Bosh shifokorni oʻchirib boʻlmaydi: avval boshqasini bosh shifokor qiling.')
+        if (patch.is_chief) db.doctors.forEach(x => { x.is_chief = false })
+        const { password, bio, full_name, ...rest } = patch
+        Object.assign(d, rest)
+        if (full_name !== undefined) d.full_name = full_name.trim()
+        if (bio !== undefined) d.bio = bio?.trim() || null
+        if (password) d.password = password
+        emit({ type: 'sync' })
+        return adminDoctorOut(d)
+      }),
+    },
+    services: {
+      list: () => call((): AdminService[] => { meAdmin(); return db.services.map(s => ({ ...s })) }, 140),
+      update: (id: string, patch: AdminServicePatch) => call((): AdminService => {
+        meAdmin()
+        const s = db.services.find(x => x.id === id) ?? fail(404, 'not_found', 'Xizmat topilmadi.')
+        if (patch.ikpu_code && !/^\d{17}$/.test(patch.ikpu_code)) fail(422, 'ikpu_invalid', 'IKPU kodi 17 ta raqamdan iborat boʻladi.')
+        if (patch.price_tiyin !== undefined && patch.price_tiyin < 0) fail(422, 'price_invalid', 'Narx manfiy boʻlmaydi.')
+        if (patch.name !== undefined && !patch.name.trim()) fail(422, 'name_required', 'Xizmat nomini yozing.')
+        Object.assign(s, patch, { updated_at: iso(Date.now()) })
+        emit({ type: 'sync' })
+        return { ...s }
+      }),
+    },
+    patients: {
+      list: (q = '') => call((): AdminPatient[] => {
+        meAdmin()
+        const k = q.trim().toLowerCase(), digits = q.replace(/\D/g, '')
+        return db.patients.filter(p => !k || p.full_name.toLowerCase().includes(k) || (digits.length > 2 && p.phone.includes(digits)))
+          .map(p => ({ id: p.id, full_name: p.full_name, phone: p.phone, birth_date: p.birth_date, age: age(p.birth_date), gender: p.gender, is_active: p.is_active, created_at: p.consent_accepted_at }))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      }, 160),
+      update: (id: string, patch: { is_active?: boolean; phone?: string }) => call(() => {
+        meAdmin()
+        const p = db.patients.find(x => x.id === id) ?? fail(404, 'not_found', 'Bemor topilmadi.')
+        if (patch.phone !== undefined) {
+          if (!PHONE_RE.test(patch.phone)) fail(422, 'phone_invalid', 'Raqam toʻliq emas: 9 ta raqam kiriting.')
+          if (db.patients.some(x => x.phone === patch.phone && x.id !== id)) fail(409, 'phone_taken', 'Bu raqam bilan boshqa hisob bor.')
+          p.phone = patch.phone
+        }
+        if (patch.is_active !== undefined) p.is_active = patch.is_active
+        return { ok: true }
+      }),
+    },
+    payments: {
+      list: () => call((): AdminPayment[] => {
+        meAdmin()
+        return db.payments.map(x => ({
+          id: x.id, order_no: x.order_no, provider: x.provider, amount_tiyin: x.amount_tiyin, status: x.status as AdminPayment['status'], consultation_id: x.consultation_id,
+          paid_at: x.paid_at, cancelled_at: x.cancelled_at ?? null, created_at: x.created_at ?? x.paid_at ?? iso(Date.now()),
+        })).sort((a, b) => b.created_at.localeCompare(a.created_at))
+      }, 160),
+      /** POST /admin/payments/{id}/refund/ — marks a paid payment as refunded; an unfinished consultation is cancelled. */
+      refund: (id: string) => call(() => {
+        meAdmin()
+        const x = db.payments.find(y => y.id === id) ?? fail(404, 'not_found', 'Toʻlov topilmadi.')
+        if (x.status !== 'paid') fail(409, 'not_refundable', 'Faqat toʻlangan toʻlovni qaytarish mumkin.')
+        const c = db.consultations.find(y => y.id === x.consultation_id)
+        if (c?.status === 'completed') fail(409, 'not_refundable', 'Konsultatsiya yakunlangan: pulni qaytarib boʻlmaydi.')
+        ;(x as { status: string }).status = 'refunded'
+        x.cancelled_at = iso(Date.now())
+        if (c && (c.status === 'paid' || c.status === 'in_progress')) { c.status = 'cancelled'; c.cancel_reason = 'refund'; emit({ type: 'consultation.status', consultation_id: c.id }) }
+        return { ok: true }
+      }),
+    },
+    /** POST /admin/password-reset-codes/ — a one-time code for a patient or a doctor, shown once (15 minutes). */
+    resetCode: (account_type: 'patient' | 'doctor', account_id: string) => call((): ResetCode => {
+      meAdmin()
+      const ok = account_type === 'patient' ? db.patients.some(p => p.id === account_id) : db.doctors.some(d => d.id === account_id)
+      if (!ok) fail(404, 'not_found', 'Hisob topilmadi.')
+      return { code: TEST_LOGIN.resetCode, expires_at: iso(Date.now() + 15 * MIN), account_type, account_id }
+    }),
+  },
+  /** Test panel only (patient app): the doctor-side steps for someone trying the patient app alone. */
+  simulate: {
+    refer: (cid: string) => call(() => {
+      const c = own(cid)
+      if (c.status !== 'in_progress') fail(409, 'bad_state', 'Avval shifokor suhbatni boshlashi kerak.')
+      const rd = db.doctors.find(x => x.id === 'rd')!, ch = chief()
+      if (!c.doctor_ids.includes(rd.id)) c.doctor_ids.push(rd.id)
+      c.doctor_id = rd.id; c.refer_note = 'Kardiolog koʻrigi kerak.'
+      addMessage(c, 'doctor', ch.id, ch.full_name, 'text', 'Sizni kardiologimiz Rahimova Dilnozaga yoʻnaltirdim. U shu suhbatda davom ettiradi.', null)
+      addMessage(c, 'doctor', rd.id, rd.full_name, 'text', 'Assalomu alaykum. Yurak urishingizni ham oʻlchab yuboring.', null)
+      notify('patient:' + c.patient_id, 'consultation.referred', 'Sizga boshqa shifokor biriktirildi', 'Ilovani ochib oʻqing', c.id)
+      emit({ type: 'consultation.status', consultation_id: c.id })
+      return consultationOut(c)
+    }),
+    sign: (cid: string, followUp: boolean) => call(() => {
+      const c = own(cid)
+      if (c.status !== 'in_progress') fail(409, 'bad_state', 'Avval shifokor suhbatni boshlashi kerak.')
+      const d = db.doctors.find(x => x.id === c.doctor_id) ?? chief()
+      if (!c.draft) c.draft = { complaints: c.complaint, anamnesis: 'Kuniga 9–10 soat kompyuterda ishlaydi, uyqu 5–6 soat. AQB 125/80.', diagnosis_code: 'G44.2', diagnosis_text: 'Tarang tipidagi bosh ogʻrigʻi',
+        treatment: 'Uyqu 7–8 soat, har kuni bir xil vaqtda yotish\nHar soatda 5 daqiqa boʻyin mashqi\nBir hafta ogʻriq kundaligini yuritish', saved_at: null }
+      const fu = followUp ? new Date(Date.now() + 7 * DAY) : null
+      if (fu) fu.setHours(10, 0, 0, 0)
+      addMessage(c, 'doctor', d.id, d.full_name, 'text', 'Xulosani yozdim, quyida koʻrasiz.', null)
+      signRecord(c, d, followUp ? 'clinic_follow_up' : 'treated_online', fu ? iso(fu.getTime()) : null)
+      return consultationOut(c)
+    }),
+    reset: () => call(() => { const s = session(); db = seed(); setSession(s); emit({ type: 'sync' }); return { ok: true } }),
+  },
+}
+export type MockApi = typeof mock
+
+function lastAt(c: ConsultationRow) {
+  let t = c.paid_at ?? c.created_at
+  for (const m of db.messages) if (m.consultation_id === c.id && m.created_at > t) t = m.created_at
+  return t
+}
