@@ -1,0 +1,70 @@
+# Dr Nazirjonov — onlayn konsultatsiya platformasi
+
+Bitta veb-ilova, uchta alohida qism. Har birining oʻz kirish sahifasi va menyusi bor:
+
+| Qism | Manzil | Nima qiladi |
+| --- | --- | --- |
+| Bemor | `/login`, `/` | Roʻyxatdan oʻtish, shifokorlar, yangi konsultatsiya va toʻlov, suhbat (matn, ovoz, rasm, kamera, PDF), xulosalar, klinikadagi qayta koʻrik, profil |
+| Shifokor | `/staff/login`, `/doctor` | Navbat (bosh shifokor) yoki yoʻnaltirilganlar (mutaxassis), suhbat, xulosa yozish va imzolash, yoʻnaltirish, klinika jadvali, reyestr |
+| Admin | `/admin/login`, `/admin` | Hisobot (daromad, konsultatsiyalar), shifokorlar (qoʻshish, tahrirlash, oʻchirish, bosh shifokor), bemorlar (raqam, yopish), toʻlovlar (qaytarish), xizmatlar (narx, IKPU, qadoq kodi), parolni tiklash kodi |
+
+Admin panelida tibbiy maʼlumot (shikoyat, tashxis, xabarlar) koʻrinmaydi.
+
+## Ishga tushirish
+
+```bash
+npm install
+npm run dev      # http://localhost:5650
+npm run build    # tsc + vite build → dist/
+```
+
+## Ikki rejim: mock va real
+
+`.env.local` faylidagi `VITE_API_MODE` tanlaydi (namuna: `.env.example`):
+
+- **`mock`** — brauzer ichidagi soxta backend (`src/api/mock/server.ts`, maʼlumot localStorage’da). Hammasi toʻliq ishlaydi, toʻlov ham. Koʻrsatish (demo) uchun.
+- **`real`** — Python backend (`VITE_API_URL`, standart `http://169.58.64.85`), `/api/v1`. Klient: `src/api/http/` (axios, access token 15 daqiqa, refresh token aylanishi, 8 soniyalik soʻrov WebSocket oʻrniga).
+
+Sahifalar faqat `api` ni chaqiradi va qaysi rejim javob berayotganini bilmaydi.
+
+### Mock’dagi sinov hisoblari
+
+Kirish sahifalarida «Sinov…» tugmalari ularni toʻldiradi (faqat mock rejimida):
+
+- Bemor: `TEST_LOGIN`; parolni tiklash kodi ham shu yerda.
+- Bosh shifokor va kardiolog: `TEST_STAFF`.
+- Admin: `TEST_ADMIN`.
+
+Namuna maʼlumot: 6 shifokor, 12 bemor, oxirgi 4 haftadagi konsultatsiyalar, toʻlovlar va bitta qaytarilgan toʻlov. Shifokor profilidagi «Namunani tiklash» hammasini boshlangʻich holatga qaytaradi.
+
+### Demo uchun
+
+1. Brauzerda uchta tab oching: `/login`, `/staff/login`, `/admin/login`. Har bir tab oʻz sessiyasini saqlaydi.
+2. Bemor toʻlaydi → bosh shifokor navbatida paydo boʻladi → qabul qiladi, yozishadi, xulosani imzolaydi → bemor xulosani oladi → admin hisobotida daromad oshadi.
+3. Kamera va mikrofon `localhost` da ishlaydi; boshqa manzilda HTTPS kerak.
+
+## Real serverda hali yoʻq yoki kutilayotgan narsalar
+
+- **Toʻlov:** xizmatga IKPU kodi va qadoq kodi qoʻyilmaguncha server `fiscal_data_missing` qaytaradi. Admin → Xizmatlar sahifasida kiritiladi.
+- Server qaytarmaydigan maydonlar (neytral qiymat bilan toʻldiriladi): konsultatsiyadagi reyestr raqami, shifokorlar oʻqigan belgisi, xabar yuboruvchi ismi, ovoz davomiyligi.
+- WebSocket, FCM push (`PUT /me/devices/`), reyestrni Excel’ga eksport (`/registry/export/`), admin panelida audit jurnali va admin hisoblari.
+
+## Stack
+
+React 19, TypeScript (strict), Vite, Tailwind CSS 4, Zustand, React Router. Shriftlar: Commissioner va Source Code Pro (oʻzbek ʻ va ʼ belgilari bor). Yorugʻ va qorongʻi rejim (`src/lib/theme.ts`).
+
+## Tuzilma
+
+| Papka | Nima |
+| --- | --- |
+| `src/styles/tokens.css` | Rang, radius, soya, shrift tokenlari; `.viewport.dark` — qorongʻi rejim |
+| `src/styles/ui.css` | Komponent uslublari, faqat tokenlar bilan |
+| `src/ui/` | Button, Field, Chip, Overlay (modal / pastki varaq), Toast, ikonlar |
+| `src/layout/Shell.tsx` | Rolga qarab menyu: telefonda pastki menyu, planshet va noutbukda chap rail |
+| `src/pages/` | Bemor ekranlari; `doctor/` — shifokor paneli; `admin.tsx` — admin paneli |
+| `src/api/types.ts` | Ilova ichidagi maʼlumot shakllari |
+| `src/api/mock/server.ts` | Soxta backend |
+| `src/api/http/` | Real backend klienti; `schema.ts` openapi.json’dan yaratilgan |
+| `src/stores/` | Sessiya va rollar (`app.ts`), shifokor navbati (`doctor.ts`) |
+
+Ekran turi `useDevice()` dan keladi: `ph` < 768 ≤ `tb` < 1024 ≤ `lp`.
