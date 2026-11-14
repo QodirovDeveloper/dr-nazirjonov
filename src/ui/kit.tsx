@@ -1,0 +1,237 @@
+/* Design System components (markup and class names match the approved prototype). */
+import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { CHIP, type ChipKey, type JourneyNode } from '../lib/status'
+import { DW, MONTH_NAMES } from '../lib/format'
+import { Icon, type IconName } from './Icon'
+
+const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
+
+/* ---------- Button ---------- */
+type Kind = 'pri' | 'sec' | 'gh' | 'sig' | 'dg' | 'dgo'
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  kind?: Kind; size?: 'lg' | 'sm' | 'xs'; block?: boolean; square?: boolean; loading?: boolean
+}
+export function Button({ kind = 'pri', size, block, square, loading, className, children, disabled, type = 'button', ...rest }: ButtonProps) {
+  return (
+    <button type={type} className={cx('btn', kind, size, block && 'blk', square && 'ic', loading && 'is-l', className)} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
+      {children}
+    </button>
+  )
+}
+
+export function IconButton({ icon, label, dot, className, ...rest }: { icon: IconName; label: string; dot?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" className={cx('ib', className)} aria-label={label} title={label} {...rest}>
+      <Icon name={icon} />
+      {dot && <i className="dot" />}
+    </button>
+  )
+}
+
+/* ---------- Status ---------- */
+export function Chip({ k, children }: { k: ChipKey | 'neutral'; children?: ReactNode }) {
+  return <span className={k === 'neutral' ? 'chip' : `chip s-${k}`}>{children ?? (k === 'neutral' ? '' : CHIP[k])}</span>
+}
+export function Count({ n }: { n: number }) { return n > 0 ? <span className="cnt">{n}</span> : null }
+export function Avatar({ ini, size }: { ini: string; size?: 'sm' | 'lg' | 'xl' }) { return <span className={cx('av', size)} aria-hidden="true">{ini}</span> }
+
+export function Note({ tone, icon, children, className }: { tone?: 'info' | 'ok' | 'warn' | 'bad'; icon: IconName; children: ReactNode; className?: string }) {
+  return <div className={cx('note', tone, className)} role={tone === 'bad' ? 'alert' : undefined}><Icon name={icon} size="s" /><span className="gr">{children}</span></div>
+}
+
+/* ---------- Form controls ---------- */
+interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'prefix'> {
+  label: string; error?: string | null; hint?: ReactNode; prefix?: string; suffix?: ReactNode
+}
+export function Field({ label, error, hint, prefix, suffix, id, disabled, className, ...rest }: FieldProps) {
+  const auto = useId(), fid = id ?? auto, desc = `${fid}-d`
+  return (
+    <div className={cx('fld', error && 'is-e', disabled && 'is-d', className)}>
+      <label className="fl" htmlFor={fid}>{label}</label>
+      <span className="fi">
+        {prefix && <span className="pre">{prefix}</span>}
+        <input id={fid} disabled={disabled} aria-invalid={!!error || undefined} aria-describedby={error || hint ? desc : undefined} {...rest} />
+        {suffix}
+      </span>
+      {error ? <span className="fe" id={desc}><Icon name="alert" size="xs" />{error}</span> : hint ? <span className="fh" id={desc}>{hint}</span> : null}
+    </div>
+  )
+}
+export function TextArea({ label, error, hint, id, rows = 4, value, onChange, placeholder, maxLength }: {
+  label: string; error?: string | null; hint?: ReactNode; id?: string; rows?: number; value: string; onChange: (v: string) => void; placeholder?: string; maxLength?: number
+}) {
+  const auto = useId(), fid = id ?? auto
+  return (
+    <div className={cx('fld', error && 'is-e')}>
+      <label className="fl" htmlFor={fid}>{label}</label>
+      <span className="fi"><textarea id={fid} rows={rows} value={value} placeholder={placeholder} maxLength={maxLength} onChange={e => onChange(e.target.value)} aria-invalid={!!error || undefined} /></span>
+      {error ? <span className="fe"><Icon name="alert" size="xs" />{error}</span> : hint ? <span className="fh">{hint}</span> : null}
+    </div>
+  )
+}
+export function PasswordField(props: Omit<FieldProps, 'type' | 'suffix'>) {
+  const [show, setShow] = useState(false)
+  return <Field {...props} type={show ? 'text' : 'password'} autoComplete={props.autoComplete ?? 'current-password'}
+    suffix={<button type="button" className="ib" style={{ width: 36, height: 36 }} onClick={() => setShow(s => !s)} aria-label={show ? 'Parolni yashirish' : 'Parolni koʻrsatish'} aria-pressed={show}><Icon name="eye" size="s" /></button>} />
+}
+/** +998 and 9 digits, shown as "90 000 45 67". */
+export function PhoneField({ value, onChange, ...rest }: Omit<FieldProps, 'value' | 'onChange' | 'prefix'> & { value: string; onChange: (digits: string) => void }) {
+  const shown = [value.slice(0, 2), value.slice(2, 5), value.slice(5, 7), value.slice(7, 9)].filter(Boolean).join(' ')
+  return <Field {...rest} prefix="+998" type="tel" inputMode="tel" autoComplete="tel-national" value={shown} onChange={e => onChange(e.target.value.replace(/\D/g, '').slice(0, 9))} placeholder="90 000 00 00" />
+}
+
+/** Six cells drawn over one real input, so paste and autofill (one-time-code) work. */
+export function Otp({ label, value, onChange, hint, error }: { label: string; value: string; onChange: (v: string) => void; hint?: ReactNode; error?: string | null }) {
+  const id = useId(), ref = useRef<HTMLInputElement>(null)
+  const [focus, setFocus] = useState(false)
+  return (
+    <div className={cx('fld', error && 'is-e')}>
+      <label className="fl" htmlFor={id}>{label}</label>
+      <div className="otp" style={{ position: 'relative' }} onClick={() => ref.current?.focus()}>
+        {Array.from({ length: 6 }, (_, i) => <span key={i} className={focus && i === Math.min(value.length, 5) ? 'f' : ''}>{value[i] ?? ''}</span>)}
+        <input id={id} ref={ref} value={value} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+          onChange={e => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+          style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%' }} />
+      </div>
+      {error ? <span className="fe"><Icon name="alert" size="xs" />{error}</span> : hint ? <span className="fh">{hint}</span> : null}
+    </div>
+  )
+}
+
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button type="button" className={cx('sw', on && 'on')} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}><i /></button>
+}
+export function Checkbox({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button type="button" className={cx('cb', on && 'on')} role="checkbox" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}><Icon name="check" size="xs" /></button>
+}
+export function Radio({ on }: { on: boolean }) { return <span className={cx('rd', on && 'on')} aria-hidden="true" /> }
+
+export function Segmented<K extends string>({ items, value, onChange, label }: { items: [K, ReactNode][]; value: K; onChange: (k: K) => void; label: string }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {items.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={k === value} className={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}
+    </div>
+  )
+}
+export function Pills<K extends string>({ items, value, onChange, label }: { items: [K, string][]; value: K; onChange: (k: K) => void; label: string }) {
+  return (
+    <div className="rw g8 wr" role="radiogroup" aria-label={label}>
+      {items.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={k === value} className={cx('pill', k === value && 'on')} onClick={() => onChange(k)}>{l}</button>)}
+    </div>
+  )
+}
+
+/* ---------- States ---------- */
+export function Empty({ icon, title, text, action, tone }: { icon: IconName; title: string; text: string; action?: ReactNode; tone?: 'err' | 'ok' }) {
+  return <div className={cx('empty', tone)}><span className="ill"><Icon name={icon} size="xl" /></span><b className="h3">{title}</b><p>{text}</p>{action}</div>
+}
+export function ErrorBlock({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return <Empty tone="err" icon="wifi" title="Maʼlumot yuklanmadi" text={text} action={<Button kind="sec" size="sm" onClick={onRetry}><Icon name="refresh" size="s" /> Qayta urinish</Button>} />
+}
+export function Skeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div aria-busy="true" aria-label="Yuklanmoqda">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="rw g12" style={{ padding: '14px 0' }}>
+          <span className="skel" style={{ width: 42, height: 42, borderRadius: '50%' }} />
+          <span className="gr st g8"><span className="skel" style={{ height: 13, width: '60%' }} /><span className="skel" style={{ height: 11, width: '85%' }} /></span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- Journey line ---------- */
+export function JourneyV({ nodes, renderExtra }: { nodes: JourneyNode[]; renderExtra?: (n: JourneyNode, i: number) => ReactNode }) {
+  return (
+    <ol className="jl">
+      {nodes.map((n, i) => <li key={i} className={n.c} aria-current={n.c === 'n' ? 'step' : undefined}><i /><div><b>{n.b}</b><span>{n.s}</span>{renderExtra?.(n, i)}</div></li>)}
+    </ol>
+  )
+}
+export function JourneyH({ nodes, small }: { nodes: JourneyNode[]; small?: boolean }) {
+  return (
+    <ol className={cx('jh', small && 'jhs')}>
+      {nodes.map((n, i) => <li key={i} className={n.c} aria-current={n.c === 'n' ? 'step' : undefined}><i /><b>{n.b}</b>{!small && <span>{n.s}</span>}</li>)}
+    </ol>
+  )
+}
+
+export function DateTile({ iso, big, withTime }: { iso: string; big?: boolean; withTime?: boolean }) {
+  const d = new Date(iso)
+  const MON3 = ['YAN', 'FEV', 'MAR', 'APR', 'MAY', 'IYN', 'IYL', 'AVG', 'SEN', 'OKT', 'NOY', 'DEK']
+  return (
+    <span className={cx('dtile', big && 'big')}>
+      <b>{d.getDate()}</b><span>{MON3[d.getMonth()]}</span>
+      {withTime && <em>{String(d.getHours()).padStart(2, '0')}:{String(d.getMinutes()).padStart(2, '0')}</em>}
+    </span>
+  )
+}
+
+/* ---------- Calendar (read-only month for the patient's clinic visit) ---------- */
+export function MonthCalendar({ iso }: { iso: string }) {
+  const d = new Date(iso), y = d.getFullYear(), m = d.getMonth(), sel = d.getDate()
+  const today = new Date(), off = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate(), prev = new Date(y, m, 0).getDate()
+  const tail = (7 - (off + days) % 7) % 7
+  const isToday = (n: number) => today.getFullYear() === y && today.getMonth() === m && today.getDate() === n
+  return (
+    <div>
+      <div className="calh"><b>{MONTH_NAMES[m]} {y}</b></div>
+      <div className="cal" role="grid" aria-label={`${MONTH_NAMES[m]} ${y}`}>
+        {DW.map(w => <span key={w} className="dw">{w}</span>)}
+        {Array.from({ length: off }, (_, i) => <button key={'p' + i} type="button" className="dim" tabIndex={-1} disabled>{prev - off + 1 + i}</button>)}
+        {Array.from({ length: days }, (_, i) => i + 1).map(n => (
+          <button key={n} type="button" tabIndex={-1} className={cx(n === sel && 'on ev', isToday(n) && 'td')} aria-current={n === sel ? 'date' : undefined}>{n}</button>
+        ))}
+        {Array.from({ length: tail }, (_, i) => <button key={'n' + i} type="button" className="dim" tabIndex={-1} disabled>{i + 1}</button>)}
+      </div>
+    </div>
+  )
+}
+
+/* ---------- Calendar with a day choice (doctor: clinic follow-up date) ---------- */
+/** Days before `min` are dimmed and disabled; `ev` days get a dot (other visits that day). */
+export function PickCalendar({ y, m, sel, min, ev = [], onPick }: { y: number; m: number; sel: number | null; min?: Date; ev?: number[]; onPick: (day: number) => void }) {
+  const off = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate(), prev = new Date(y, m, 0).getDate()
+  const tail = (7 - (off + days) % 7) % 7
+  const today = new Date()
+  const floor = min ? new Date(min.getFullYear(), min.getMonth(), min.getDate()).getTime() : -Infinity
+  const isToday = (n: number) => today.getFullYear() === y && today.getMonth() === m && today.getDate() === n
+  return (
+    <div className="cal" role="grid" aria-label={`${MONTH_NAMES[m]} ${y}`}>
+      {DW.map(w => <span key={w} className="dw">{w}</span>)}
+      {Array.from({ length: off }, (_, i) => <button key={'p' + i} type="button" className="dim" tabIndex={-1} disabled>{prev - off + 1 + i}</button>)}
+      {Array.from({ length: days }, (_, i) => i + 1).map(n => {
+        const past = new Date(y, m, n).getTime() < floor
+        return (
+          <button key={n} type="button" disabled={past} aria-pressed={n === sel} onClick={() => onPick(n)}
+            className={cx(n === sel && 'on', isToday(n) && 'td', ev.includes(n) && 'ev', past && 'dim')}>{n}</button>
+        )
+      })}
+      {Array.from({ length: tail }, (_, i) => <button key={'n' + i} type="button" className="dim" tabIndex={-1} disabled>{i + 1}</button>)}
+    </div>
+  )
+}
+/** Time slots; taken ones are struck through and cannot be chosen. */
+export function TimeSlots({ items, value, busy = [], onChange }: { items: string[]; value: string; busy?: string[]; onChange: (t: string) => void }) {
+  return (
+    <div className="times" role="radiogroup" aria-label="Vaqt">
+      {items.map(t => {
+        const x = busy.includes(t)
+        return <button key={t} type="button" role="radio" aria-checked={t === value} disabled={x} className={cx(t === value && 'on', x && 'x')} onClick={() => onChange(t)}>{t}</button>
+      })}
+    </div>
+  )
+}
+
+/* ---------- Voice waveform ---------- */
+export function Wave({ bars = 26, played = 0, seed = 3 }: { bars?: number; played?: number; seed?: number }) {
+  return (
+    <span className="wave" aria-hidden="true">
+      {Array.from({ length: bars }, (_, i) => {
+        const v = 5 + Math.round(Math.abs(Math.sin((i + seed) * 1.37) + Math.sin((i + seed) * 0.53)) * 8)
+        return <i key={i} className={i < played ? 'p' : ''} style={{ height: v }} />
+      })}
+    </span>
+  )
+}

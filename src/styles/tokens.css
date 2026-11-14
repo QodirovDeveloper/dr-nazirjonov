@@ -1,0 +1,155 @@
+/* Dr Nazirjonov Design System tokens (tokens.json in the Design System artifact).
+   One light theme. Components read these names; Tailwind utilities read them through @theme below. */
+:root {
+  /* Palette 2026-11-14 (premium medical, navy + blue). Secondary text is #5c6b80, not #718096:
+     #718096 is 3.8:1 on the background, below the 4.5:1 minimum for small text. */
+  --canvas: #f4f8fc;
+  --surface: #ffffff;
+  --surface-2: #eaf1f8;
+  --ink: #142d46;
+  --ink-2: #4a5d73;
+  --ink-3: #5c6b80;
+  --line: #e4ebf2;
+  --line-2: #edf2f7;
+  --line-strong: #7f8ea3;
+  --primary: #123b68;
+  --primary-dark: #092747;
+  --on-primary: #ffffff;
+  --primary-hover: #1a4b82;
+  --primary-pressed: #092747;
+  --primary-tint: #e3edf8;
+  /* "now" and "attention": the bright blue; text on it stays dark (white is only 3.2:1) */
+  --signal: #2696e8;
+  --on-signal: #092747;
+  --signal-ink: #1667a8;
+  --signal-tint: #e3f1fc;
+  --signal-soft: #49b9f5;
+  --link: var(--signal-ink);
+  --focus: #2696e8;
+  --grad-hero: radial-gradient(120% 90% at 100% 0%, rgba(73, 185, 245, 0.35) 0%, rgba(73, 185, 245, 0) 55%), linear-gradient(140deg, #123b68 0%, #092747 100%);
+  --grad-signal: linear-gradient(135deg, #49b9f5 0%, #2696e8 100%);
+  --glass: rgba(255, 255, 255, 0.12);
+  --glass-line: rgba(255, 255, 255, 0.22);
+  --success: #1c7352;
+  --success-tint: #dcf1e7;
+  --warning: #8a5f0f;
+  --warning-tint: #f6ead0;
+  --danger: #c42b3b;
+  --danger-tint: #fbe1e4;
+  --info: #2f4e86;
+  --info-tint: #e0e8f6;
+  --on-ink-muted: #9fb3cc;
+  --track: #b8c6d6;
+  --track-node: #9aabc0;
+  --scrim: rgba(9, 39, 71, 0.45);
+
+  --font-sans: "Commissioner Variable", "Commissioner", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Source Code Pro Variable", "Source Code Pro", ui-monospace, Consolas, monospace;
+
+  --radius-check: 8px;
+  --radius-day: 14px;
+  --radius-field: 16px;
+  --radius-menu: 18px;
+  --radius-row: 20px;
+  --radius-bubble: 22px;
+  --radius-card: 24px;
+  --radius-sheet: 30px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 2px rgba(18, 59, 104, 0.04), 0 10px 30px rgba(18, 59, 104, 0.07);
+  --shadow-bubble: 0 1px 2px rgba(18, 59, 104, 0.05);
+  --shadow-hover: 0 8px 20px rgba(18, 59, 104, 0.22);
+  --shadow-menu: 0 14px 40px rgba(18, 59, 104, 0.16), 0 0 0 1px #e4ebf2;
+  --shadow-float: 0 14px 34px rgba(18, 59, 104, 0.32);
+  --shadow-toast: 0 12px 30px rgba(0, 0, 0, 0.25);
+  --shadow-modal: 0 30px 80px rgba(0, 0, 0, 0.28);
+
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-line-strong: var(--line-strong);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-tint: var(--primary-tint);
+  --color-signal: var(--signal);
+  --color-on-signal: var(--on-signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-signal-tint: var(--signal-tint);
+  --color-signal-soft: var(--signal-soft);
+  --color-success: var(--success);
+  --color-success-tint: var(--success-tint);
+  --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-danger: var(--danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-info: var(--info);
+  --color-info-tint: var(--info-tint);
+}
+
+/* Same values as :root above, written out (a self-reference would be a cycle). */
+@theme {
+  --font-sans: "Commissioner Variable", "Commissioner", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Source Code Pro Variable", "Source Code Pro", ui-monospace, Consolas, monospace;
+  --radius-field: 16px;
+  --radius-row: 20px;
+  --radius-card: 24px;
+  --radius-sheet: 30px;
+  --shadow-card: 0 1px 2px rgba(18, 59, 104, 0.04), 0 10px 30px rgba(18, 59, 104, 0.07);
+}
+
+/* Dark theme of the patient app (reference 2026-11-14: charcoal surfaces, blue accent, glass navigation).
+   Same token names, so every component follows; the doctor panel keeps the light theme. */
+.viewport.dark {
+  --canvas: #1b1c1f;
+  --surface: #26272b;
+  --surface-2: #303136;
+  --ink: #f2f4f7;
+  --ink-2: #a9aeb8;
+  --ink-3: #8b919c;
+  --line: #34363b;
+  --line-2: #2d2f33;
+  --line-strong: #5a5e66;
+  --primary: #2668d6;
+  --primary-dark: #1d55b3;
+  --on-primary: #ffffff;
+  --primary-hover: #2f7bea;
+  --primary-pressed: #1d55b3;
+  --primary-tint: #1f2b40;
+  --signal: #4c9bff;
+  --on-signal: #ffffff;
+  --signal-ink: #7fb8ff;
+  --signal-tint: #1e2d45;
+  --signal-soft: #9cc8ff;
+  --focus: #4c9bff;
+  --success: #4cc38a;
+  --success-tint: #1d3329;
+  --warning: #e3b341;
+  --warning-tint: #3a3020;
+  --danger: #ff6b7a;
+  --danger-tint: #3d2227;
+  --info: #7fb8ff;
+  --info-tint: #1e2d45;
+  --on-ink-muted: #c7d6ee;
+  --track: #4a4e56;
+  --track-node: #5f646d;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --grad-hero: radial-gradient(110% 80% at 90% 10%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(150deg, #3b82f6 0%, #2563eb 100%);
+  --grad-signal: linear-gradient(135deg, #4c9bff 0%, #2668d6 100%);
+  --glass: rgba(255, 255, 255, 0.1);
+  --glass-line: rgba(255, 255, 255, 0.16);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 30px rgba(0, 0, 0, 0.25);
+  --shadow-bubble: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.4);
+  --shadow-menu: 0 14px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px #34363b;
+  --shadow-float: 0 18px 40px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
