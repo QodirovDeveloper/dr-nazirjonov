@@ -1,0 +1,66 @@
+'use strict';
+/* ===== admin panel and the UI kit page ===== */
+T([
+/* report */
+['Mazmuni taxmin','Содержание — предположение','Contents assumed'],['Hisobot mazmuni PDFda yoʻq — 3-savol','Содержание отчёта в PDF не описано — вопрос 3','The PDF doesn’t define the report contents (question 3)'],
+['7 kun','7 дней','7 days'],['30 kun','30 дней','30 days'],['Oktabr','Октябрь','October'],['Soʻnggi 30 kun','Последние 30 дней','Last 30 days'],['konsultatsiyalar','консультации','consultations'],
+['Toʻlovlar','Платежи','Payments'],['Faol hozir','Активно сейчас','Active now'],['navbatda va suhbatda','в очереди и в чате','in the queue or chat'],['Holatlar','Статусы','Statuses'],
+['Shifokorlar boʻyicha yakunlangan','Завершено по врачам','Completed by doctor'],['Push yuborilmadi:','Push не отправлен:','Push not sent:'],['2 ta hodisa 8 urinishdan keyin toʻxtadi.','2 события остановлены после 8 попыток.','2 events stopped after 8 attempts.'],
+['Soʻnggi 30 kunda kunlik konsultatsiyalar: eng koʻpi 19, oxirgi kun 10','Консультации по дням за 30 дней: максимум 19, в последний день 10','Daily consultations over the last 30 days: peak 19, last day 10'],
+/* services */
+['Xizmat qoʻshish','Добавить услугу','Add a service'],['Narx buyurtma paytida qotiriladi: oʻzgartirish faqat yangi buyurtmalarga taʼsir qiladi.','Цена фиксируется при заказе: изменение касается только новых заказов.','The price is fixed when an order is placed; a change affects only new orders.'],
+['Onlayn konsultatsiya (2025 narxi)','Онлайн-консультация (цена 2025)','Online consultation (2025 price)'],['Bepul','Бесплатно','Free'],['Nomi','Название','Name'],['Turi','Тип','Type'],['IKPU','ИКПУ','IKPU'],
+['Paket kodi','Код упаковки','Package code'],['QQS','НДС','VAT'],['Yangi xizmat','Новая услуга','New service'],['Xizmatni tahrirlash','Изменить услугу','Edit service'],['IKPU kodi','Код ИКПУ','IKPU code'],['QQS, %','НДС, %','VAT, %'],
+['Faol boʻlmagan xizmat bemorga koʻrinmaydi','Неактивная услуга не видна пациенту','Patients don’t see inactive services'],
+['Yangi narx faqat yangi buyurtmalarga taʼsir qiladi. Eski buyurtmalar oʻz narxida qoladi.','Новая цена действует только для новых заказов. Старые заказы остаются по своей цене.','The new price applies only to new orders. Older orders keep their price.'],
+['0 boʻlsa, toʻlov soʻralmaydi.','Если 0, оплата не запрашивается.','If 0, no payment is asked.'],['Narxni oʻzgartirasizmi?','Изменить цену?','Change the price?'],
+['Onlayn konsultatsiya. Faqat yangi buyurtmalarga taʼsir qiladi; toʻlanmagan eski buyurtmalar ham eski narxda qoladi.','Онлайн-консультация. Касается только новых заказов; неоплаченные старые заказы тоже остаются по старой цене.','Online consultation. Affects only new orders; unpaid older orders also keep the old price.'],
+['Narxni saqlash','Сохранить цену','Save the price'],
+/* doctors */
+['Shifokor qoʻshish','Добавить врача','Add a doctor'],['Shifokor oʻchirilmaydi: faolsizlantirilsa kira olmaydi, arxivdagi yozuvlari qoladi.','Врача не удаляют: после деактивации он не сможет войти, записи в архиве останутся.','Doctors aren’t deleted: once deactivated they can’t sign in, and their archived records stay.'],
+['Mutaxassislik','Специальность','Specialty'],['Faolsizlantirish','Деактивировать','Deactivate'],['Faollashtirish','Активировать','Activate'],['Yangi shifokor','Новый врач','New doctor'],['Shifokorni tahrirlash','Изменить врача','Edit doctor'],
+['Toʻliq ism','Полное имя','Full name'],['Telefon (kirish uchun)','Телефон (для входа)','Phone (for sign-in)'],['Roʻyxat qatʼiy: yangi yoʻnalish dasturchi orqali qoʻshiladi.','Список фиксирован: новое направление добавляет разработчик.','The list is fixed: a developer adds new specialties.'],
+['Bio','О враче','Bio'],['Yangi bemorlar navbati unga tushadi','Очередь новых пациентов идёт к нему','New patients queue up for this doctor'],['Faolsiz shifokor kira olmaydi, arxiv qoladi','Неактивный врач не может войти, архив сохраняется','An inactive doctor can’t sign in; the archive stays'],
+['Saqlangach, birinchi kirish uchun bir martalik kod yaratasiz.','После сохранения создайте одноразовый код для первого входа.','After saving, create a one-time code for the first sign-in.'],['Faolsizlantirasizmi?','Деактивировать?','Deactivate?'],
+/* admins and patients */
+['Yangi admin','Новый админ','New admin'],['Admin tibbiy maʼlumotni koʻrmaydi. Ikki bosqichli himoyani yoqish tavsiya etiladi.','Админ не видит медицинские данные. Рекомендуется включить двухэтапную защиту.','Admins don’t see medical data. Turning on two-step protection is recommended.'],
+['Admin qoʻshish','Добавить админа','Add an admin'],['Adminlarga ikki bosqichli himoya (TOTP) tavsiya etiladi.','Админам рекомендуется двухэтапная защита (TOTP).','Two-step protection (TOTP) is recommended for admins.'],
+['Ism yoki telefon','Имя или телефон','Name or phone'],['Tibbiy maʼlumot koʻrsatilmaydi','Медицинские данные скрыты','Medical data hidden'],['Roʻyxatdan oʻtgan:','Зарегистрирован:','Registered:'],['Roʻyxatdan oʻtgan','Регистрация','Registered'],
+['Parol kodi','Код пароля','Reset code'],['Qayta ochish','Открыть снова','Reopen'],['Yosh','Возраст','Age'],['Bemor hisobini yopasizmi?','Закрыть аккаунт пациента?','Close the patient’s account?'],
+/* reset codes */
+['Hisobni toping','Найдите аккаунт','Find the account'],['Shaxsni tekshiring','Проверьте личность','Verify the person'],['Kodni ayting','Продиктуйте код','Read out the code'],['Ism yoki telefon boʻyicha','По имени или телефону','By name or phone'],
+['Ism va tugʻilgan sana','Имя и дата рождения','Name and date of birth'],['15 daqiqa amal qiladi','Действует 15 минут','Valid for 15 minutes'],['Boshqasi','Другой','Another'],['Telefonda soʻrang va belgilang','Спросите по телефону и отметьте','Ask on the phone and tick'],
+['Ism-familiya mos keladi','Имя и фамилия совпадают','Name matches'],['Tugʻilgan sana mos keladi','Дата рождения совпадает','Date of birth matches'],['Kod yaratish','Создать код','Create the code'],['Yangi qidiruv','Новый поиск','New search'],
+['Kod bir marta ishlaydi va xeshlanib saqlanadi. Amal audit jurnaliga yozildi.','Код одноразовый и хранится в виде хеша. Действие записано в журнал аудита.','The code works once and is stored hashed. The action was recorded in the audit log.'],
+/* audit */
+['Jurnalni oʻzgartirib ham, oʻchirib ham boʻlmaydi. Obyekt faqat identifikator bilan koʻrsatiladi.','Журнал нельзя ни изменить, ни удалить. Объект показан только идентификатором.','The log can’t be edited or deleted. Objects are shown by ID only.'],
+['Kim','Кто','Who'],['Amal','Действие','Action'],['Obyekt','Объект','Object'],['Xulosani imzoladi','Подписал заключение','Signed a report'],['Faylni ochdi','Открыл файл','Opened a file'],
+['Avvalgi xulosani oʻqidi','Прочитал предыдущее заключение','Read a previous report'],['Qabul qildi (holat)','Принял (статус)','Accepted (status)'],['Yoʻnaltirdi → kardiolog','Направил → кардиолог','Referred → cardiologist'],
+['Reyestrni Excelga eksport qildi','Экспортировал реестр в Excel','Exported the registry to Excel'],['Parol tiklash kodi yaratdi','Создал код сброса пароля','Created a password reset code'],['Tuzatish qoʻshdi (v2)','Добавил исправление (v2)','Added a correction (v2)'],
+
+/* UI kit page */
+['toʻliq Design System','полная Design System','full Design System'],['Ranglar','Цвета','Colors'],['Fon','Фон','Background'],['Sirt: karta, forma','Поверхность: карточка, форма','Surface: card, form'],
+['Asosiy matn va tugma','Основной текст и кнопка','Main text and button'],['Signal: “hozir” va diqqat','Сигнал: «сейчас» и внимание','Signal: “now” and attention'],['Ikkinchi matn','Вторичный текст','Secondary text'],
+['Izoh va yorliq','Подсказка и подпись','Hint and label'],['Forma chegarasi','Граница поля','Field border'],['Fokus halqasi','Кольцо фокуса','Focus ring'],['Bajarildi','Выполнено','Done'],['Ogohlantirish','Предупреждение','Warning'],
+['b:Maʼlumot','Информация','Info'],
+['Holat ranglari faqat belgi va matn bilan birga ishlatiladi. Toʻq sariq fon ustidagi matn doim toʻq koʻk.','Цвета статусов используются только вместе со значком и текстом. Текст на оранжевом фоне всегда тёмно-синий.','Status colors always come with an icon and text. Text on orange is always dark blue.'],
+['Tipografiya','Типографика','Typography'],['Shifokor siz bilan','Врач с вами','Your doctor is here'],['Shifokor xulosasi','Заключение врача','Doctor’s report'],['Ogʻriq qayerda?','Где болит?','Where does it hurt?'],
+['Asosiy matn: bosh ogʻrigʻi ertalab kuchayadi, koʻz oldi qorongʻilashadi.','Основной текст: головная боль усиливается по утрам, темнеет в глазах.','Body text: the headache gets worse in the morning and vision goes dark.'],
+['Kichik matn','Мелкий текст','Small text'],['ikkinchi darajali maʼlumot','второстепенная информация','secondary information'],['Yorliq','Подпись','Label'],['katta harflar','заглавные буквы','capital letters'],
+['Commissioner — interfeys va qalin sarlavhalar (750)','Commissioner — интерфейс и жирные заголовки (750)','Commissioner: interface and bold headings (750)'],
+['Source Code Pro — raqam, kod, reyestr raqami.','Source Code Pro — числа, коды, номера реестра.','Source Code Pro: numbers, codes, registry numbers.'],
+['Tugmalar va holatlari','Кнопки и состояния','Buttons and states'],['Bosilgan','Нажата','Pressed'],['Oʻchiq','Выключена','Disabled'],
+['kind:Asosiy','Основная','Primary'],['Ikkilamchi','Вторичная','Secondary'],['Shaffof','Прозрачная','Ghost'],['Signal','Сигнальная','Signal'],['Xavfli','Опасная','Danger'],
+['Katta','Большая','Large'],['Kichik','Маленькая','Small'],['Mikrofon','Микрофон','Microphone'],['Qoʻshish','Добавить','Add'],
+['Bosish maydoni kamida 44 px. Yuklanmoqda holatida tugma bosilmaydi.','Область нажатия — не меньше 44 px. Во время загрузки кнопка не нажимается.','Tap targets are at least 44 px. A loading button can’t be pressed.'],
+['Input va formalar','Поля и формы','Inputs and forms'],['Toʻliq ismingiz','Ваше полное имя','Your full name'],['Fokusda','В фокусе','Focused'],['Toʻldirilgan','Заполнено','Filled'],['9 ta raqam kiriting.','Введите 9 цифр.','Enter 9 digits.'],
+['Koʻrsatish','Показать','Show'],['Matn maydoni','Текстовое поле','Text area'],['Uch haftadan beri ertalab boshim ogʻriyapti.','Три недели по утрам болит голова.','My head has hurt every morning for three weeks.'],['Qidirish','Поиск','Search'],
+['Dropdown (ochiq)','Выпадающий список (открыт)','Dropdown (open)'],['Tanlov, tablar, filtrlar','Выбор, вкладки, фильтры','Choices, tabs, filters'],['Kun','День','Day'],['Hafta','Неделя','Week'],['Oy','Месяц','Month'],
+['Tanlov qatori','Строка выбора','Option row'],['Holat belgilari','Метки статуса','Status chips'],['Kartalar, roʻyxat, avatar','Карточки, список, аватар','Cards, list, avatar'],['Jadval','Таблица','Table'],
+['Telefonda jadval kartochkalarga aylanadi.','На телефоне таблица превращается в карточки.','On a phone the table turns into cards.'],['Suhbat elementlari','Элементы чата','Chat elements'],
+['Ogʻriq kunning qaysi vaqtida kuchayadi?','В какое время дня боль усиливается?','When during the day does the pain get worse?'],['Asosan ertalab.','В основном утром.','Mostly in the morning.'],['Bosimim 125/80','Давление 125/80','Blood pressure 125/80'],
+['Modal, toast, menyu','Модальное окно, тост, меню','Modal, toast, menu'],['Telefonda modal pastdan chiqadigan varaq boʻladi; desktopda markazda.','На телефоне окно выезжает снизу, на компьютере — по центру.','On a phone the modal is a bottom sheet; on desktop it’s centered.'],
+['Kalendar va vaqt','Календарь и время','Calendar and time'],['Oldingi','Предыдущий','Previous'],['Keyingi','Следующий','Next'],['Yuklanish, boʻsh, xato, muvaffaqiyat','Загрузка, пусто, ошибка, успех','Loading, empty, error, success'],
+['Hozircha boʻsh','Пока пусто','Empty for now'],['Yuklanmadi','Не загрузилось','Didn’t load'],['Internetni tekshirib, qayta urinib koʻring.','Проверьте интернет и попробуйте снова.','Check the internet and try again.'],
+['Siz navbatdasiz.','Вы в очереди.','You’re in the queue.'],['Ulanmoqda… xabarlar tiklanadi','Подключение… сообщения восстановятся','Connecting… messages will be restored'],['Ikonlar','Иконки','Icons'],
+]);
