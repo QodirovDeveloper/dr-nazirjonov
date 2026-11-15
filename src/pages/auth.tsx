@@ -125,7 +125,7 @@ export function StaffLogin() {
   return (
     <AuthWrap title="Xodimlar kirishi" heroB="Ish joyiga kirish"
       lead="Shifokor hisobingiz bilan kiring." steps={STAFF_STEPS}
-      foot={<div className="st g8" style={{ alignItems: 'center' }}><Button kind="gh" size="sm" onClick={() => nav('/login')}>Bemor sifatida kirish</Button><p className="xs mu2 rw g6"><Icon name="lock" size="xs" /> Maʼlumotlar Oʻzbekistondagi serverda saqlanadi</p></div>}>
+      foot={<div className="st g8" style={{ alignItems: 'center' }}><p className="xs mu2 rw g6"><Icon name="lock" size="xs" /> Maʼlumotlar Oʻzbekistondagi serverda saqlanadi</p></div>}>
       <form className="st g16" onSubmit={submit} noValidate>
         <PhoneField label="Telefon raqam" value={phone} onChange={setPhone} error={err.phone} autoFocus />
         <PasswordField label="Parol" value={pw} onChange={e => setPw(e.target.value)} error={err.pw} />

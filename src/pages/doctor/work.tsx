@@ -7,7 +7,7 @@ import {
   inQueue, isHot, lastLine, lastStamp, referredAway, sexText, shortName, UNSEEN_HOT, useNow, visitBasis, visitState, VISIT_TEXT, waitClock, waitMin, WAIT_HOT, type LineKind,
 } from '../../lib/doctor'
 import { useDevice } from '../../lib/device'
-import { initials, isToday, phone as fmtPhone, time } from '../../lib/format'
+import { initials, isToday, minutes, phone as fmtPhone, time } from '../../lib/format'
 import { cap } from '../../lib/status'
 import { useAuth, useData } from '../../stores/app'
 import { findCase, useDoctor, useDoctorUi, type WorkTab } from '../../stores/doctor'
@@ -231,8 +231,8 @@ function Card({ x, now, onOpen }: { x: Item; now: number; onOpen: (id: string) =
       </div>
       <p className="sm mu ell">{k === 'a' ? lastLine(c) : c.complaint}</p>
       <div className="rw bt">
-        {k === 'q' ? <><span className={`bst${w >= WAIT_HOT ? ' s' : ''}`}><Icon name="clock" size="xs" />{w} daq navbatda</span><AcceptButton id={c.id} size="xs" /></>
-          : unseen >= UNSEEN_HOT ? <span className="bst s"><Icon name="phone" size="xs" />{unseen} daq oʻqimadi · {fmtPhone(c.patient.phone)}</span>
+        {k === 'q' ? <><span className={`bst${w >= WAIT_HOT ? ' s' : ''}`}><Icon name="clock" size="xs" />{minutes(w)} navbatda</span><AcceptButton id={c.id} size="xs" /></>
+          : unseen >= UNSEEN_HOT ? <span className="bst s"><Icon name="phone" size="xs" />{minutes(unseen)} oʻqimadi · {fmtPhone(c.patient.phone)}</span>
           : <span className="bst">{c.unread ? `${c.unread} ta yangi` : lastStamp(c)}</span>}
       </div>
     </div>
@@ -267,7 +267,7 @@ function WorkScreen({ id }: { id: string }) {
   const flag = !q && unseen >= UNSEEN_HOT && (
     <div className="note warn" style={{ margin: '10px 12px 0' }}>
       <Icon name="phone" size="s" />
-      <span className="gr">Bemor {unseen} daqiqadan beri oʻqimadi · <b className="tn">{fmtPhone(cs.patient.phone)}</b></span>
+      <span className="gr">Bemor oʻqimaganiga {minutes(unseen)} boʻldi · <b className="tn">{fmtPhone(cs.patient.phone)}</b></span>
       <Button kind="sec" size="xs" aria-label="Raqamni nusxalash" onClick={() => copyText(cs.patient.phone)}><Icon name="copy" size="xs" /></Button>
     </div>
   )
