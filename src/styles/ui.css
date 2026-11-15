@@ -844,5 +844,13 @@
   .seg .npill{background:var(--primary)}
   /* Admin dashboard tiles rise in one after another. */
   .adm-tile{animation:rise .42s var(--ease-out) both;animation-delay:calc(var(--i,0) * 45ms)}
+  /* App login: the ⋯ role menu (auth.tsx RoleMenu). White on the navy hero; top-right corner on wide screens. */
+  .amenu .ib{color:var(--on-primary)}
+  .amenu .menu{color:var(--ink);white-space:nowrap}
+  .bsplit{position:relative}
+  .amenu.wide{position:absolute;top:20px;right:20px;z-index:5}
+  .amenu.wide .ib{color:var(--ink-2)}
+  .tb .amenu.wide .ib{color:var(--on-primary)}
 }
+
 @keyframes rise{from{opacity:0;transform:translateY(10px)}}

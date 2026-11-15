@@ -45,7 +45,7 @@ Namuna maʼlumot: 6 shifokor, 12 bemor, oxirgi 4 haftadagi konsultatsiyalar, to�
 
 ## Android va iOS ilova (Capacitor)
 
-Xuddi shu React kod telefon ilovasiga oʻraladi. Ilovada bemor va shifokor bor (kirish sahifasida «Shifokormisiz? Xodimlar kirishi»), admin faqat web-saytda.
+Xuddi shu React kod telefon ilovasiga oʻraladi. Ilovada bemor va shifokor bor: ochilganda bemor kirishi, shifokor esa oʻng yuqoridagi ⋯ menyudan «Shifokormisiz? Xodimlar kirishi» ni tanlaydi. Admin faqat web-saytda.
 
 ```bash
 npm run build:app   # mobil build (.env.mobile) + android/ ga koʻchirish

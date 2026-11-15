@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { api, errorCode, errorText } from '../api'
 import { Shell } from '../layout/Shell'
@@ -8,7 +8,7 @@ import { IS_APP } from '../lib/platform'
 import { CLINIC_PHONE } from '../lib/status'
 import { toast, useAuth } from '../stores/app'
 import { Icon, Spike } from '../ui/Icon'
-import { BirthPicker, Button, Checkbox, Field, Note, Otp, PasswordField, PhoneField, Segmented } from '../ui/kit'
+import { BirthPicker, Button, Checkbox, Field, IconButton, Note, Otp, PasswordField, PhoneField, Segmented } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 
 /** The server answers "code needed" only for accounts with two-step sign-in, which this app no longer offers. */
@@ -17,7 +17,31 @@ const TOTP_OFF = 'Bu hisobda ikki bosqichli himoya yoqilgan. Uni oʻchirish uchu
 type Steps = [string, string][]
 const PATIENT_STEPS: Steps = [['Shikoyatingizni yozasiz', '1–3 gap kifoya'], ['Payme yoki Click orqali toʻlaysiz', 'Karta raqami bizga kelmaydi'], ['Bosh shifokor yozishadi', 'Kerak boʻlsa, mutaxassis qoʻshiladi']]
 
-export function AuthWrap({ title, heroB, lead, back, children, foot, steps }: { title: string; heroB: string; lead: string; back?: string; children: ReactNode; foot?: ReactNode; steps?: Steps }) {
+/** App only: the ⋯ menu in the top-right corner of the patient login opens the doctor sign-in. The patient login stays the default. */
+function RoleMenu({ wide }: { wide?: boolean }) {
+  const nav = useNavigate()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc) }
+  }, [open])
+  return (
+    <span className={`dd amenu${wide ? ' wide' : ''}`} ref={box}>
+      <IconButton icon="more" label="Boshqa kirish" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} />
+      {open && (
+        <div className="menu r" role="menu">
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); nav('/staff/login') }}><Icon name="steth" size="s" />Shifokormisiz? Xodimlar kirishi</button>
+        </div>
+      )}
+    </span>
+  )
+}
+
+export function AuthWrap({ title, heroB, lead, back, children, foot, steps, menu }: { title: string; heroB: string; lead: string; back?: string; children: ReactNode; foot?: ReactNode; steps?: Steps; menu?: boolean }) {
   const dc = useDevice()
   const nav = useNavigate()
   if (dc === 'ph') {
@@ -25,7 +49,7 @@ export function AuthWrap({ title, heroB, lead, back, children, foot, steps }: { 
       <Shell noTab noHdr={!back} back={back} title={title} right="">
         <div className="authB">
           <div className="ahero">
-            {!back && <span className="bB" style={{ color: 'var(--on-primary)' }}><Spike />Dr Nazirjonov</span>}
+            {!back && <div className="rw bt"><span className="bB" style={{ color: 'var(--on-primary)' }}><Spike />Dr Nazirjonov</span>{menu && <RoleMenu />}</div>}
             <h1 className="d1">{heroB}</h1>
             {!back && !steps && <ol className="jmini" aria-label="Yoʻl"><li className="on"><i />Shikoyat</li><li><i />Toʻlov</li><li><i />Shifokor</li></ol>}
           </div>
@@ -41,6 +65,7 @@ export function AuthWrap({ title, heroB, lead, back, children, foot, steps }: { 
   return (
     <div className="app row wide">
       <div className="bsplit">
+        {menu && <RoleMenu wide />}
         <div className="bl">
           <span className="bB" style={{ color: 'var(--on-primary)' }}><Spike />Dr Nazirjonov</span>
           <h1 className="d1">{heroB}</h1>
@@ -82,7 +107,7 @@ export function Login() {
     } finally { setBusy(false) }
   }
   return (
-    <AuthWrap title="Xush kelibsiz" heroB="Shifokoringiz bir suhbat narida"
+    <AuthWrap title="Xush kelibsiz" heroB="Shifokoringiz bir suhbat narida" menu={IS_APP}
       lead="Telefon raqamingiz va parolingiz bilan kiring."
       foot={<div className="st g8" style={{ alignItems: 'center' }}><p className="xs mu2 rw g6"><Icon name="lock" size="xs" /> Maʼlumotlar Oʻzbekistondagi serverda saqlanadi</p></div>}>
       <form className="st g16" onSubmit={submit} noValidate>
@@ -95,8 +120,7 @@ export function Login() {
           <Button kind="gh" size="sm" onClick={() => nav('/reset')}>Parolni unutdingizmi?</Button>
           <Button kind="gh" size="sm" onClick={() => nav('/register')}>Roʻyxatdan oʻtish</Button>
         </div>
-        {/* One app for patients and doctors: doctors switch to their own sign-in here. On the web they use /staff/login. */}
-        {IS_APP && <button type="button" className="lnk sm" style={{ alignSelf: 'center' }} onClick={() => nav('/staff/login')}>Shifokormisiz? Xodimlar kirishi</button>}
+
       </form>
     </AuthWrap>
   )
@@ -126,7 +150,7 @@ export function StaffLogin() {
     } finally { setBusy(false) }
   }
   return (
-    <AuthWrap title="Xodimlar kirishi" heroB="Ish joyiga kirish"
+    <AuthWrap title="Xodimlar kirishi" heroB="Ish joyiga kirish" back={IS_APP ? "/login" : undefined}
       lead="Shifokor hisobingiz bilan kiring." steps={STAFF_STEPS}
       foot={<div className="st g8" style={{ alignItems: 'center' }}><p className="xs mu2 rw g6"><Icon name="lock" size="xs" /> Maʼlumotlar Oʻzbekistondagi serverda saqlanadi</p></div>}>
       <form className="st g16" onSubmit={submit} noValidate>
