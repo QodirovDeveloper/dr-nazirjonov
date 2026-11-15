@@ -9,7 +9,7 @@ import { specialtyOf } from '../lib/specialty'
 import { setTheme, useTheme } from '../lib/theme'
 import { currentConsultation, toast, useAuth, useData } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Avatar, Button, Checkbox, Chip, Empty, ErrorBlock, Field, MonthCalendar, Note, Skeleton, Switch, DateTile } from '../ui/kit'
+import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Field, MonthCalendar, Note, Skeleton, Switch, DateTile } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { notifView, useConsultations, useOnlineService } from './common'
 
@@ -263,12 +263,12 @@ export function Profile() {
           foot={<><Button kind="sec" onClick={close}>Bekor qilish</Button><Button loading={busy} onClick={() => {
             const x: Record<string, string> = {}
             if (edit.name.trim().split(/\s+/).length < 2) x.name = 'Familiya va ismni yozing.'
-            const b = parseBirth(edit.birth); if (!b) x.birth = 'Sanani KK.OO.YYYY koʻrinishida yozing.'
+            const b = parseBirth(edit.birth); if (!b) x.birth = 'Kun, oy va yilni tanlang.'
             setEditErr(x); if (Object.keys(x).length) return
             run(async () => { setMe(await api.me.update({ full_name: edit.name, birth_date: b! })); close(); toast('Saqlandi') })
           }}>Saqlash</Button></>}>
           <Field label="Toʻliq ism" value={edit.name} onChange={e => setEdit(s => ({ ...s, name: e.target.value }))} error={editErr.name} />
-          <Field label="Tugʻilgan sana" value={edit.birth} onChange={e => setEdit(s => ({ ...s, birth: e.target.value.replace(/[^\d.]/g, '').slice(0, 10) }))} error={editErr.birth} inputMode="numeric" />
+          <BirthPicker label="Tugʻilgan sana" value={edit.birth} onChange={v => setEdit(s => ({ ...s, birth: v }))} error={editErr.birth} />
           <Note icon="info">Reyestrdagi eski yozuvlar oʻzgarmaydi: ularda toʻlov kunidagi maʼlumot qoladi.</Note>
           {err && <Note tone="bad" icon="alert">{err}</Note>}
         </Overlay>

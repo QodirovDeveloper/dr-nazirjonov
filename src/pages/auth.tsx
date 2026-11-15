@@ -7,7 +7,7 @@ import { parseBirth, toE164 } from '../lib/format'
 import { CLINIC_PHONE } from '../lib/status'
 import { toast, useAuth } from '../stores/app'
 import { Icon, Spike } from '../ui/Icon'
-import { Button, Checkbox, Field, Note, Otp, PasswordField, PhoneField, Segmented } from '../ui/kit'
+import { BirthPicker, Button, Checkbox, Field, Note, Otp, PasswordField, PhoneField, Segmented } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 
 /** The server answers "code needed" only for accounts with two-step sign-in, which this app no longer offers. */
@@ -152,7 +152,7 @@ export function Register() {
     if (f.name.trim().split(/\s+/).length < 2) x.name = 'Familiya va ismni yozing.'
     if (f.phone.length !== 9) x.phone = 'Raqam toʻliq emas: 9 ta raqam kiriting.'
     const birth = parseBirth(f.birth)
-    if (!birth) x.birth = 'Sanani KK.OO.YYYY koʻrinishida yozing.'
+    if (!birth) x.birth = 'Kun, oy va yilni tanlang.'
     if (f.pw.length < 8) x.pw = 'Parol kamida 8 belgidan iborat boʻlsin.'
     if (!f.consent) x.consent = 'Davom etish uchun rozilikni belgilang.'
     setErr(x)
@@ -171,10 +171,8 @@ export function Register() {
       <form className="st g16" onSubmit={submit} noValidate>
         <Field label="Toʻliq ism" value={f.name} onChange={e => set('name', e.target.value)} error={err.name} autoComplete="name" placeholder="Familiya va ism" />
         <PhoneField label="Telefon raqam" value={f.phone} onChange={v => set('phone', v)} error={err.phone} hint="Tasdiqlash kodi yuborilmaydi. Raqam xato boʻlsa, uni faqat klinika tuzatadi." />
-        <div className="cols2" style={{ gap: 12 }}>
-          <Field label="Tugʻilgan sana" value={f.birth} onChange={e => set('birth', e.target.value.replace(/[^\d.]/g, '').slice(0, 10))} error={err.birth} placeholder="KK.OO.YYYY" inputMode="numeric" autoComplete="bday" />
-          <div className="fld"><span className="fl">Jins</span><Segmented label="Jins" items={[['male', 'Erkak'], ['female', 'Ayol']]} value={f.sex} onChange={v => set('sex', v)} /></div>
-        </div>
+        <BirthPicker label="Tugʻilgan sana" value={f.birth} onChange={v => set('birth', v)} error={err.birth} />
+        <div className="fld"><span className="fl">Jins</span><Segmented label="Jins" items={[['male', 'Erkak'], ['female', 'Ayol']]} value={f.sex} onChange={v => set('sex', v)} /></div>
         <PasswordField label="Parol" value={f.pw} onChange={e => set('pw', e.target.value)} error={err.pw} hint="Kamida 8 belgi." autoComplete="new-password" />
         <div className="fld"><span className="fl">Kim uchun?</span><Segmented label="Kim uchun" items={[['self', 'Oʻzim uchun'], ['ward', 'Vasiyligimdagi shaxs']]} value={f.who} onChange={v => set('who', v)} /></div>
         {f.who === 'ward' && (

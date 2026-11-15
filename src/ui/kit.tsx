@@ -235,3 +235,38 @@ export function Wave({ bars = 26, played = 0, seed = 3 }: { bars?: number; playe
     </span>
   )
 }
+
+/* ---------- Birth date: three taps (day, month, year) instead of typing KK.OO.YYYY ---------- */
+const pad2 = (n: number | string) => String(n).padStart(2, '0')
+/** value / onChange use "KK.OO.YYYY"; an unpicked part stays empty (".03.1990"), which parseBirth rejects. */
+export function BirthPicker({ label, value, onChange, error }: { label: string; value: string; onChange: (v: string) => void; error?: string | null }) {
+  const id = useId()
+  const [d = '', m = '', y = ''] = value.split('.')
+  const now = new Date()
+  const years = Array.from({ length: now.getFullYear() - 1919 }, (_, i) => String(now.getFullYear() - i))
+  const max = m ? new Date(+(y || 2000), +m, 0).getDate() : 31
+  const set = (nd: string, nm: string, ny: string) => {
+    const lim = nm ? new Date(+(ny || 2000), +nm, 0).getDate() : 31
+    onChange(`${nd && +nd > lim ? pad2(lim) : nd}.${nm}.${ny}`)
+  }
+  const sel = (aria: string, v: string, ph: string, opts: [string, string][], on: (v: string) => void) => (
+    <span className="fi bdsel">
+      <select className={cx('asel', !v && 'ph')} value={v} onChange={e => on(e.target.value)} aria-label={aria} aria-invalid={!!error || undefined} aria-describedby={error ? `${id}-e` : undefined}>
+        <option value="" disabled>{ph}</option>
+        {opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <Icon name="chevd" size="s" />
+    </span>
+  )
+  return (
+    <div className={cx('fld', error && 'is-e')} role="group" aria-labelledby={`${id}-l`}>
+      <span className="fl" id={`${id}-l`}>{label}</span>
+      <div className="bday">
+        {sel('Kun', d, 'Kun', Array.from({ length: max }, (_, i) => [pad2(i + 1), String(i + 1)]), v => set(v, m, y))}
+        {sel('Oy', m, 'Oy', MONTH_NAMES.map((n, i) => [pad2(i + 1), n]), v => set(d, v, y))}
+        {sel('Yil', y, 'Yil', years.map(v => [v, v]), v => set(d, m, v))}
+      </div>
+      {error && <span className="fe" id={`${id}-e`}><Icon name="alert" size="xs" />{error}</span>}
+    </div>
+  )
+}
