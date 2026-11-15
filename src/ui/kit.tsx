@@ -1,5 +1,5 @@
 /* Design System components (markup and class names match the approved prototype). */
-import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { CHIP, type ChipKey, type JourneyNode } from '../lib/status'
 import { DW, MONTH_NAMES } from '../lib/format'
 import { Icon, type IconName } from './Icon'
@@ -225,6 +225,38 @@ export function TimeSlots({ items, value, busy = [], onChange }: { items: string
 }
 
 /* ---------- Voice waveform ---------- */
+/** Recording level: the bars follow the microphone, newest on the right. Drawn outside React so it can update every frame. */
+export function LiveWave({ stream, bars = 16 }: { stream: MediaStream | null; bars?: number }) {
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const el = box.current
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!stream || !el || !AC) return
+    const ctx = new AC()
+    const src = ctx.createMediaStreamSource(stream)
+    const an = ctx.createAnalyser()
+    an.fftSize = 512
+    src.connect(an)
+    const buf = new Uint8Array(an.fftSize)
+    const levels = new Array<number>(bars).fill(0)
+    const items = [...el.children] as HTMLElement[]
+    let raf = 0, last = 0
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick)
+      if (t - last < 70) return
+      last = t
+      an.getByteTimeDomainData(buf)
+      let sum = 0
+      for (const v of buf) { const d = (v - 128) / 128; sum += d * d }
+      levels.shift(); levels.push(Math.min(1, Math.sqrt(sum / buf.length) * 5))
+      items.forEach((it, i) => { it.style.transform = `scaleY(${(0.18 + levels[i] * 0.82).toFixed(3)})` })
+    }
+    raf = requestAnimationFrame(tick)
+    return () => { cancelAnimationFrame(raf); src.disconnect(); ctx.close().catch(() => undefined) }
+  }, [stream, bars])
+  return <span className="wave live" ref={box} aria-hidden="true">{Array.from({ length: bars }, (_, i) => <i key={i} />)}</span>
+}
+
 export function Wave({ bars = 26, played = 0, seed = 3 }: { bars?: number; played?: number; seed?: number }) {
   return (
     <span className="wave" aria-hidden="true">

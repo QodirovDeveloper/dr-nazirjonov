@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { m as motion } from 'motion/react'
 import { specLabel, specialtyOf } from '../lib/specialty'
 import { useNavigate, useParams } from 'react-router'
 import { api } from '../api'
@@ -6,10 +7,11 @@ import type { MedicalRecord, Message } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { bytes, date, dayLabel, duration, initials, shortDate, som, time } from '../lib/format'
+import { POP_SPRING } from '../lib/motion'
 import { cap, chipOf, journey, stageOf } from '../lib/status'
 import { toast, useData, visitOf, type Pending } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, Note, Skeleton, Wave } from '../ui/kit'
+import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, Wave } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { useConsultations } from './common'
 
@@ -87,15 +89,20 @@ export function Bubble({ m, pending, out, read, who, record, onRetry }: {
       </a>
     )
   }
+  const at = pending ? pending.created_at : m!.created_at
+  /* Only new messages pop in: my own while sending, and the other side's that arrived in the last 15 seconds.
+     Opening a chat shows its history still. */
+  const fresh = (!!pending && !fail) || (!out && Date.now() - Date.parse(at) < 15_000)
   const tick = pending ? (fail ? 'yuborilmadi' : <><Icon name="clock" size="xs" />yuborilmoqda</>)
     : out ? (read ? <span title="Oʻqildi" style={{ display: 'inline-flex' }}><Icon name="checks" /></span> : <span title="Yetkazildi" style={{ display: 'inline-flex' }}><Icon name="check" /></span>) : null
   return (
-    <div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}`}>
+    <motion.div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
+      initial={fresh ? { opacity: 0, y: 14, scale: 0.96 } : false} animate={{ opacity: 1, y: 0, scale: 1 }} transition={POP_SPRING}>
       {who && !out && <span className="who">{who}</span>}
       {inner}
-      <span className="tm">{time(pending ? pending.created_at : m!.created_at)} {tick}</span>
+      <span className="tm">{time(at)} {tick}</span>
       {fail && <button type="button" className="lnk xs" style={{ color: 'inherit', textDecoration: 'underline' }} onClick={onRetry}>Qayta yuborish</button>}
-    </div>
+    </motion.div>
   )
 }
 
@@ -143,6 +150,7 @@ export function Composer({ cid }: { cid: string }) {
   const [mode, setMode] = useState<'idle' | 'rec' | 'pre'>('idle')
   const [secs, setSecs] = useState(0)
   const [clip, setClip] = useState<{ blob: Blob; url: string; secs: number } | null>(null)
+  const [live, setLive] = useState<MediaStream | null>(null)
   const [attach, setAttach] = useState(false)
   const [picked, setPicked] = useState<File | null>(null)
   const rec = useRef<MediaRecorder | null>(null)
@@ -160,11 +168,12 @@ export function Composer({ cid }: { cid: string }) {
       r.ondataavailable = e => { if (e.data.size) chunks.current.push(e.data) }
       r.onstop = () => {
         stream.getTracks().forEach(t => t.stop())
+        setLive(null)
         const blob = new Blob(chunks.current, { type: r.mimeType || 'audio/webm' })
         setClip({ blob, url: URL.createObjectURL(blob), secs: Math.max(1, secRef.current) })
         setMode('pre')
       }
-      rec.current = r; r.start(); setSecs(0); secRef.current = 0; setMode('rec')
+      rec.current = r; r.start(); setSecs(0); secRef.current = 0; setLive(stream); setMode('rec')
       timer.current = setInterval(() => { secRef.current += 1; setSecs(s => s + 1) }, 1000)
     } catch { toast('Mikrofonga ruxsat berilmadi') }
   }
@@ -172,7 +181,7 @@ export function Composer({ cid }: { cid: string }) {
     clearInterval(timer.current)
     if (!keep && rec.current) { rec.current.onstop = () => rec.current?.stream.getTracks().forEach(t => t.stop()); }
     rec.current?.state === 'recording' && rec.current.stop()
-    if (!keep) setMode('idle')
+    if (!keep) { setLive(null); setMode('idle') }
   }
   useEffect(() => () => { clearInterval(timer.current); if (rec.current?.state === 'recording') rec.current.stop() }, [])
   const sendVoice = () => {
@@ -217,7 +226,7 @@ export function Composer({ cid }: { cid: string }) {
   )
   if (mode === 'rec') return (
     <div className="comp">
-      <div className="recbar" role="status"><span className="rdot" /><span className="tn">{duration(secs)}</span><Wave bars={16} played={16} seed={4} /><span className="xs">yozilmoqda</span></div>
+      <div className="recbar" role="status"><span className="rdot" /><span className="tn">{duration(secs)}</span><LiveWave stream={live} /><span className="xs">yozilmoqda</span></div>
       <IconButton icon="x" label="Bekor qilish" onClick={() => stop(false)} />
       <button type="button" className="mic" aria-label="Toʻxtatish" onClick={() => stop(true)}><Icon name="stop" /></button>
     </div>

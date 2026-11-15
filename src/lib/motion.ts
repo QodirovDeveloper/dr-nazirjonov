@@ -9,6 +9,9 @@ export const SHEET_SPRING = { type: 'spring', stiffness: 420, damping: 40, mass:
 /** List rows: they slide to their new place when rows above them come or go. */
 export const ROW_SPRING = { type: 'spring', stiffness: 500, damping: 44, mass: 0.8 } as const
 
+/** Chat bubbles and the payment badge: a quick pop that settles at once. */
+export const POP_SPRING = { type: 'spring', stiffness: 520, damping: 34, mass: 0.7 } as const
+
 export const EASE_OUT = 'cubic-bezier(.22,1,.36,1)'
 export const DUR_PAGE = 260
 

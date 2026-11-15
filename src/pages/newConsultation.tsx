@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { m as motion } from 'motion/react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { create } from 'zustand'
 import { api, errorText, IS_MOCK } from '../api'
@@ -6,6 +7,7 @@ import type { Payment, PaymentProvider } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { countdown, dateTime, som } from '../lib/format'
+import { POP_SPRING } from '../lib/motion'
 import type { JourneyNode } from '../lib/status'
 import { useData } from '../stores/app'
 import { Icon } from '../ui/Icon'
@@ -149,6 +151,17 @@ export function NewConsultation() {
 }
 
 /** Return page after the provider (Payme / Click). The webhook is the source of truth, so we poll the payment. */
+/** Payment accepted: the green circle pops in, then the tick draws itself. */
+function PaidBadge() {
+  return (
+    <motion.span className="pres ok" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={POP_SPRING}>
+      <svg className="i xl" viewBox="0 0 24 24" aria-hidden="true">
+        <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.2, duration: 0.4, ease: 'easeOut' }} />
+      </svg>
+    </motion.span>
+  )
+}
+
 export function PaymentResult() {
   const { id = '' } = useParams()
   const dc = useDevice()
@@ -183,7 +196,7 @@ export function PaymentResult() {
   return (
     <Shell noTab back="/" title="Toʻlov">
       <div className="st g16 ctr" style={{ alignItems: 'center', padding: dc === 'ph' ? '56px 24px 30px' : '96px 24px', maxWidth: 460, margin: '0 auto' }} aria-live="polite">
-        {m.ic ? <span className={`pres ${st === 'ok' ? 'ok' : st === 'fail' || st === 'err' ? 'bad' : ''}`}><Icon name={m.ic} size="xl" /></span> : <span className="pres spin" role="progressbar" aria-label="Tekshirilmoqda" />}
+        {st === 'ok' ? <PaidBadge /> : m.ic ? <span className={`pres ${st === 'fail' || st === 'err' ? 'bad' : ''}`}><Icon name={m.ic} size="xl" /></span> : <span className="pres spin" role="progressbar" aria-label="Tekshirilmoqda" />}
         <h1 className="d1" style={{ fontSize: 32 }}>{m.t}</h1>
         <p className="mu">{m.s}</p>
         <div className="st g8" style={{ width: '100%', marginTop: 8 }}>{m.a}</div>
