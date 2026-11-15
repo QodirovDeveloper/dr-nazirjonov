@@ -838,4 +838,11 @@
   .tabbar .npill{background:var(--surface)}
   .rail .npill{background:var(--primary)}
   .dark .tabbar .npill{background:var(--primary);box-shadow:0 8px 20px rgba(38,104,214,.45)}
+  /* Segmented: the chosen option's highlight slides (kit Segmented). */
+  .seg button{position:relative;isolation:isolate;transition:color var(--dur-fast) var(--ease-out)}
+  .seg button.on{background:transparent;box-shadow:none}
+  .seg .npill{background:var(--primary)}
+  /* Admin dashboard tiles rise in one after another. */
+  .adm-tile{animation:rise .42s var(--ease-out) both;animation-delay:calc(var(--i,0) * 45ms)}
 }
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}

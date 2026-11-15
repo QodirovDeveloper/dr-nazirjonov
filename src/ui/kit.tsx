@@ -2,6 +2,8 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { CHIP, type ChipKey, type JourneyNode } from '../lib/status'
 import { DW, MONTH_NAMES } from '../lib/format'
+import { m } from 'motion/react'
+import { reducedMotion, SPRING } from '../lib/motion'
 import { Icon, type IconName } from './Icon'
 
 const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ')
@@ -107,9 +109,14 @@ export function Checkbox({ on, onChange, label }: { on: boolean; onChange: (v: b
 export function Radio({ on }: { on: boolean }) { return <span className={cx('rd', on && 'on')} aria-hidden="true" /> }
 
 export function Segmented<K extends string>({ items, value, onChange, label }: { items: [K, ReactNode][]; value: K; onChange: (k: K) => void; label: string }) {
+  const pill = `seg-${useId()}`
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
-      {items.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={k === value} className={k === value ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}
+      {items.map(([k, l]) => (
+        <button type="button" key={k} role="radio" aria-checked={k === value} className={k === value ? 'on' : ''} onClick={() => onChange(k)}>
+          {k === value && <m.i className="npill" layoutId={pill} transition={SPRING} aria-hidden="true" />}{l}
+        </button>
+      ))}
     </div>
   )
 }
@@ -255,6 +262,30 @@ export function LiveWave({ stream, bars = 16 }: { stream: MediaStream | null; ba
     return () => { cancelAnimationFrame(raf); src.disconnect(); ctx.close().catch(() => undefined) }
   }, [stream, bars])
   return <span className="wave live" ref={box} aria-hidden="true">{Array.from({ length: bars }, (_, i) => <i key={i} />)}</span>
+}
+
+/** A number that counts to its new value (from 0 the first time). Text stays readable for screen readers via aria-label. */
+export function CountUp({ value, format, ms = 700 }: { value: number; format: (n: number) => string; ms?: number }) {
+  const el = useRef<HTMLSpanElement>(null)
+  /** What is on screen now, so a new value counts on from there. */
+  const shown = useRef(0)
+  useEffect(() => {
+    const node = el.current
+    const start = shown.current
+    if (!node) return
+    const put = (v: number) => { shown.current = v; node.textContent = format(v) }
+    if (reducedMotion() || start === value) { put(value); return }
+    let raf = 0
+    const t0 = performance.now()
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / ms)
+      put(p < 1 ? start + (value - start) * (1 - Math.pow(1 - p, 3)) : value)
+      if (p < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [value, format, ms])
+  return <span ref={el} aria-label={format(value)}>{format(shown.current)}</span>
 }
 
 export function Wave({ bars = 26, played = 0, seed = 3 }: { bars?: number; played?: number; seed?: number }) {

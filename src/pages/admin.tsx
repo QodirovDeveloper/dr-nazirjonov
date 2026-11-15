@@ -1,6 +1,6 @@
 /* The clinic admin's panel (/admin/*): figures, doctors, patients, payments, services and one-time password codes.
    Only what the backend offers under /admin/ (openapi.json); no medical data is shown here. */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { api, errorText, IS_MOCK } from '../api'
 import type { AdminDoctor, AdminPatient, AdminPayment, AdminService, ReportSummary, ResetCode, Specialty } from '../api/types'
@@ -10,7 +10,7 @@ import { date, dateTime, initials, localDigits, num, phone as fmtPhone, som, tim
 import { SPECIALTY, specialtyOf } from '../lib/specialty'
 import { toast, useAuth } from '../stores/app'
 import { Icon, type IconName } from '../ui/Icon'
-import { Avatar, Button, Empty, ErrorBlock, Field, Note, PasswordField, PhoneField, Segmented, Skeleton, Switch, TextArea } from '../ui/kit'
+import { Avatar, Button, CountUp, Empty, ErrorBlock, Field, Note, PasswordField, PhoneField, Segmented, Skeleton, Switch, TextArea } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { ThemeRow } from './misc'
 
@@ -91,10 +91,11 @@ export function AdminDashboard() {
   const svcFn = useCallback(() => api.admin.services.list(), [])
   const { data: services } = useLoad(svcFn)
   const noIkpu = services?.filter(x => x.is_active && x.price_tiyin > 0 && (!x.ikpu_code || !x.package_code)) ?? []
-  const tile = (ic: IconName, label: string, value: ReactNode, sub?: ReactNode, to?: string) => (
-    <button type="button" className="card adm-tile" onClick={to ? () => nav(to) : undefined} disabled={!to} aria-label={`${label}: ${typeof value === 'string' ? value : ''}`}>
+  let n = 0
+  const tile = (ic: IconName, label: string, value: number, fmt: (v: number) => string, sub?: ReactNode, to?: string) => (
+    <button type="button" className="card adm-tile" style={{ '--i': n++ } as CSSProperties} onClick={to ? () => nav(to) : undefined} disabled={!to} aria-label={`${label}: ${fmt(value)}`}>
       <span className="lic"><Icon name={ic} size="s" /></span>
-      <span className="st g4" style={{ minWidth: 0 }}><span className="xs mu">{label}</span><b className="adm-big tn">{value}</b>{sub && <span className="xs mu2">{sub}</span>}</span>
+      <span className="st g4" style={{ minWidth: 0 }}><span className="xs mu">{label}</span><b className="adm-big tn"><CountUp value={value} format={fmt} /></b>{sub && <span className="xs mu2">{sub}</span>}</span>
     </button>
   )
   let body: ReactNode
@@ -110,12 +111,12 @@ export function AdminDashboard() {
           </Note>
         )}
         <div className="adm-tiles">
-          {tile('card', 'Daromad', som(s.payments.paid.amount_tiyin), `${s.payments.paid.count} ta toʻlov`, '/admin/payments')}
-          {tile('chat', 'Konsultatsiyalar', num(s.consultations.total), `onlayn ${s.consultations.by_kind.online ?? 0} · klinika ${s.consultations.by_kind.clinic ?? 0}`)}
-          {tile('user', 'Yangi bemorlar', num(s.new_patients), undefined, '/admin/patients')}
-          {tile('users', 'Faol shifokorlar', num(s.active_doctors), undefined, '/admin/doctors')}
-          {tile('refresh', 'Qaytarilgan', som(s.payments.refunded.amount_tiyin), `${s.payments.refunded.count} ta · kutilmoqda ${s.payments.refund_pending_count}`, '/admin/payments')}
-          {tile('clock', 'Javob kutayotgan', num(s.unanswered_messages), 'oxirgi xabar bemordan')}
+          {tile('card', 'Daromad', s.payments.paid.amount_tiyin, som, `${s.payments.paid.count} ta toʻlov`, '/admin/payments')}
+          {tile('chat', 'Konsultatsiyalar', s.consultations.total, num, `onlayn ${s.consultations.by_kind.online ?? 0} · klinika ${s.consultations.by_kind.clinic ?? 0}`)}
+          {tile('user', 'Yangi bemorlar', s.new_patients, num, undefined, '/admin/patients')}
+          {tile('users', 'Faol shifokorlar', s.active_doctors, num, undefined, '/admin/doctors')}
+          {tile('refresh', 'Qaytarilgan', s.payments.refunded.amount_tiyin, som, `${s.payments.refunded.count} ta · kutilmoqda ${s.payments.refund_pending_count}`, '/admin/payments')}
+          {tile('clock', 'Javob kutayotgan', s.unanswered_messages, num, 'oxirgi xabar bemordan')}
         </div>
         <section className="card st g12">
           <span className="lbl">Konsultatsiyalar holati</span>
