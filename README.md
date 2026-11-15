@@ -52,7 +52,7 @@ npm run build:app   # mobil build (.env.mobile) + android/ ga koʻchirish
 npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-- Kerak: Android SDK va **JDK 21** (`JAVA_HOME`). Java 25 bilan Gradle 8.14 ishlamaydi.
+- Kerak: Android SDK va **JDK 21**. Java 25 bilan Gradle 8.14 ishlamaydi. Bu kompyuterda JDK 21: `C:\Users\Intel\.jdks\jdk-21.0.13+9`. PowerShell'da: `$env:JAVA_HOME="$env:USERPROFILE\.jdks\jdk-21.0.13+9"; npm run apk`.
 - Ikonka va ochilish ekrani: `python scripts/make_app_icons.py`.
 - Hozir ilova **mock** rejimida. Real server uchun avval domen va HTTPS kerak: telefonlar oddiy `http://` ga ulanmaydi.
 - iOS uchun Mac (yoki bulutli build) kerak.
