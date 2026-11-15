@@ -407,11 +407,12 @@
   .ahero{padding:18px 24px 36px;color:var(--on-primary);display:flex;flex-direction:column;gap:22px}
   .ahero .d1{color:var(--on-primary);font-size:34px}
   .jmini{display:flex;gap:0;align-items:center}
-  .jmini li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--on-ink-muted);flex:1;position:relative}
+  .jmini li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--on-ink-muted);flex:1 1 auto;min-width:0;white-space:nowrap}
+  .jmini li:last-child{flex:0 0 auto}
   .jmini li i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 2px #5F7A99;flex:0 0 12px;background:var(--primary);z-index:1}
   .jmini li.on{color:var(--on-primary);font-weight:600}
   .jmini li.on i{background:var(--signal);box-shadow:0 0 0 5px rgba(38,150,232,.28)}
-  .jmini li+li::before{content:"";position:absolute;left:-60%;width:55%;border-top:2px dashed #2E4F75;top:50%}
+  .jmini li:not(:last-child)::after{content:"";flex:1 1 auto;min-width:10px;margin:0 6px 0 2px;border-top:2px dashed #2E4F75}
   .asheet{flex:1;background:var(--canvas);border-radius:30px 30px 0 0;padding:26px 22px 28px;margin-top:-4px}
   .aw{min-height:100%;display:flex;flex-direction:column;padding:32px 44px;gap:24px}
   .awc{width:min(420px,100%);margin:auto}
