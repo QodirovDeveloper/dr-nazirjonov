@@ -100,7 +100,7 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
     login: async (phone, password, totp) => ((await login('patient', phone, password, totp)) === 'totp' ? { totp_required: true as const } : session()),
     doctorLogin: async (phone, password, totp) => ((await login('doctor', phone, password, totp)) === 'totp' ? { totp_required: true as const } : session()),
     register: async (input: RegisterInput) => { await register({ ...input, consent_given_by: input.consent_given_by }); return session() },
-    resetPassword: async (phone, code, password) => { await resetPassword({ account_type: 'patient', phone, code, new_password: password }); return { ok: true } },
+    resetPassword: async (phone, code, password, account = 'patient') => { await resetPassword({ account_type: account, phone, code, new_password: password }); return { ok: true } },
     logout: async () => { await logout(); meCache = null; return { ok: true } },
     adminLogin: async (phone, password) => { await login('admin', phone, password); return session() },
     sessionType: () => sessionType(),

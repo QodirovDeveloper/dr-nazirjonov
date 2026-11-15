@@ -81,16 +81,16 @@ export function PhoneField({ value, onChange, ...rest }: Omit<FieldProps, 'value
 }
 
 /** Six cells drawn over one real input, so paste and autofill (one-time-code) work. */
-export function Otp({ label, value, onChange, hint, error }: { label: string; value: string; onChange: (v: string) => void; hint?: ReactNode; error?: string | null }) {
+export function Otp({ label, value, onChange, hint, error, length = 6 }: { label: string; value: string; onChange: (v: string) => void; hint?: ReactNode; error?: string | null; length?: number }) {
   const id = useId(), ref = useRef<HTMLInputElement>(null)
   const [focus, setFocus] = useState(false)
   return (
     <div className={cx('fld', error && 'is-e')}>
       <label className="fl" htmlFor={id}>{label}</label>
-      <div className="otp" style={{ position: 'relative' }} onClick={() => ref.current?.focus()}>
-        {Array.from({ length: 6 }, (_, i) => <span key={i} className={focus && i === Math.min(value.length, 5) ? 'f' : ''}>{value[i] ?? ''}</span>)}
-        <input id={id} ref={ref} value={value} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-          onChange={e => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+      <div className="otp" style={{ position: 'relative', gridTemplateColumns: `repeat(${length},minmax(0,1fr))` }} onClick={() => ref.current?.focus()}>
+        {Array.from({ length }, (_, i) => <span key={i} className={focus && i === Math.min(value.length, length - 1) ? 'f' : ''}>{value[i] ?? ''}</span>)}
+        <input id={id} ref={ref} value={value} inputMode="numeric" autoComplete="one-time-code" maxLength={length}
+          onChange={e => onChange(e.target.value.replace(/\D/g, '').slice(0, length))} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
           style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%' }} />
       </div>
       {error ? <span className="fe"><Icon name="alert" size="xs" />{error}</span> : hint ? <span className="fh">{hint}</span> : null}

@@ -108,7 +108,7 @@
   .fld.is-d .fi{background:var(--surface-2);opacity:.6}
   .fe{display:flex;align-items:center;gap:6px;color:var(--danger);font-size:13px;font-weight:500}
   .fh{color:var(--ink-3);font-size:13px}
-  .otp{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .otp{display:grid;grid-template-columns:repeat(6,1fr);gap:clamp(4px,1.6vw,8px)}
   .otp span{height:56px;display:grid;place-items:center;font-size:24px;font-weight:600;border-radius:var(--radius-field);background:var(--surface);box-shadow:inset 0 0 0 var(--bw,1px) var(--line);font-variant-numeric:tabular-nums}
   .otp span.f{box-shadow:inset 0 0 0 2px var(--focus)}
 
@@ -425,9 +425,10 @@
   .jlw span{color:var(--on-ink-muted)!important}
   .jlw .x>i{box-shadow:inset 0 0 0 2px #5F7A99}
   .jlw .n>i{box-shadow:0 0 0 7px rgba(38,150,232,.28)}
-  .br{overflow:auto;display:flex;align-items:center;padding:32px}
-  .tb .bsplit{grid-template-columns:1fr}
-  .tb .bl{padding:36px}
+  .br{overflow:auto;display:flex;padding:32px}
+  .tb .bsplit{grid-template-columns:1fr;grid-template-rows:auto auto;align-content:start;overflow-y:auto}
+  .tb .bl{padding:32px 40px;gap:22px}
+  .tb .br{overflow:visible;padding:32px 40px 48px}
   .cauth{min-height:100%;display:flex;align-items:center;justify-content:center;padding:32px}
   .cauth{display:grid;grid-template-columns:minmax(0,340px) minmax(0,440px);justify-content:center;align-content:center;gap:0}
   .cpanel{background:var(--primary);color:var(--on-primary);border-radius:10px 0 0 10px;padding:32px 28px;display:flex;flex-direction:column;gap:16px}

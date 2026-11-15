@@ -13,7 +13,7 @@ const LS_DB = 'drn-mock-db-v3'
 const SS_TOKEN = 'drn-session'
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
-export const TEST_LOGIN = { phone: '+998900004567', password: 'parol1234', resetCode: '391742' }
+export const TEST_LOGIN = { phone: '+998900004567', password: 'parol1234', resetCode: '39174205' }
 export const TEST_ADMIN = { phone: '+998900000001', password: 'admin1234' }
 export const TEST_STAFF = { chief: { phone: '+998900001001', password: 'parol1234' }, specialist: { phone: '+998900001002', password: 'parol1234' } }
 
@@ -527,8 +527,8 @@ export const mock = {
       return { account_type: 'patient', access_token: 'mock' }
     }),
     /** POST /auth/password/reset/ — the one-time code comes from the clinic admin, valid 15 minutes. */
-    resetPassword: (phone: string, code: string, password: string) => call(() => {
-      const acc = db.patients.find(x => x.phone === phone) ?? db.doctors.find(x => x.phone === phone)
+    resetPassword: (phone: string, code: string, password: string, account: 'patient' | 'doctor' = 'patient') => call(() => {
+      const acc = account === 'doctor' ? db.doctors.find(x => x.phone === phone) : db.patients.find(x => x.phone === phone)
       if (!acc || code !== TEST_LOGIN.resetCode) fail(400, 'invalid_code', 'Kod notoʻgʻri yoki eskirgan. Klinikadan yangi kod soʻrang.')
       if (password.length < 8) fail(422, 'password_short', 'Parol kamida 8 belgidan iborat boʻlsin.')
       acc!.password = password

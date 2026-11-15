@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { api, errorCode, errorText } from '../api'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
@@ -124,7 +124,7 @@ export function StaffLogin() {
   }
   return (
     <AuthWrap title="Xodimlar kirishi" heroB="Ish joyiga kirish"
-      lead="Shifokor hisobingiz bilan kiring." steps={[['Navbatdagi bemorni qabul qilasiz', 'Bosh shifokor koʻradi'], ['Suhbatda yozishasiz', 'Matn, ovoz, rasm va PDF'], ['Xulosani imzolaysiz', 'Reyestrga avtomatik tushadi']]}
+      lead="Shifokor hisobingiz bilan kiring." steps={STAFF_STEPS}
       foot={<div className="st g8" style={{ alignItems: 'center' }}><Button kind="gh" size="sm" onClick={() => nav('/login')}>Bemor sifatida kirish</Button><p className="xs mu2 rw g6"><Icon name="lock" size="xs" /> Maʼlumotlar Oʻzbekistondagi serverda saqlanadi</p></div>}>
       <form className="st g16" onSubmit={submit} noValidate>
         <PhoneField label="Telefon raqam" value={phone} onChange={setPhone} error={err.phone} autoFocus />
@@ -132,7 +132,7 @@ export function StaffLogin() {
         {err.lock && <Note tone="bad" icon="lock">15 daqiqada 5 marta xato kiritildi. <b className="tn">{err.lock}</b> dan keyin qayta urinib koʻring.</Note>}
         {err.other && <Note tone="bad" icon="alert">{err.other}</Note>}
         <Button type="submit" size="lg" block loading={busy} disabled={!!err.lock}>Kirish</Button>
-        <div className="rw bt wr g8"><Button kind="gh" size="sm" onClick={() => nav('/reset')}>Parolni unutdingizmi?</Button></div>
+        <div className="rw bt wr g8"><Button kind="gh" size="sm" onClick={() => nav('/reset?as=doctor')}>Parolni unutdingizmi?</Button></div>
       </form>
     </AuthWrap>
   )
@@ -199,8 +199,15 @@ export function Register() {
   )
 }
 
+const STAFF_STEPS: Steps = [['Navbatdagi bemorni qabul qilasiz', 'Bosh shifokor koʻradi'], ['Suhbatda yozishasiz', 'Matn, ovoz, rasm va PDF'], ['Xulosani imzolaysiz', 'Reyestrga avtomatik tushadi']]
+
+/** The admin's one-time reset code: 8 digits on the server. */
+const CODE_LEN = 8
+
 export function Reset() {
   const nav = useNavigate()
+  const doctor = useSearchParams()[0].get('as') === 'doctor'
+  const login = doctor ? '/staff/login' : '/login'
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [pw, setPw] = useState('')
@@ -212,12 +219,12 @@ export function Reset() {
     e.preventDefault()
     const x: Record<string, string> = {}
     if (phone.length !== 9) x.phone = '9 ta raqam kiriting.'
-    if (code.length !== 6) x.code = 'Klinika bergan 6 xonali kodni kiriting.'
+    if (code.length !== CODE_LEN) x.code = `Klinika bergan ${CODE_LEN} xonali kodni kiriting.`
     if (pw.length < 8) x.pw = 'Parol kamida 8 belgidan iborat boʻlsin.'
     setErr(x)
     if (Object.keys(x).length) return
     setBusy(true)
-    try { await api.auth.resetPassword(toE164(phone), code, pw); setDone(true) }
+    try { await api.auth.resetPassword(toE164(phone), code, pw, doctor ? 'doctor' : 'patient'); setDone(true) }
     catch (ex) { setErr(errorCode(ex) === 'invalid_code' ? { code: errorText(ex) } : { other: errorText(ex) }) }
     finally { setBusy(false) }
   }
@@ -227,14 +234,14 @@ export function Reset() {
     ['Kodni va yangi parolni kiriting', 'Kod 15 daqiqa amal qiladi.'],
   ]
   return (
-    <AuthWrap title="Parolni tiklash" heroB="Parolni tiklash" lead="SMS yuborilmaydi: kodni klinika admini beradi." back="/login">
+    <AuthWrap title="Parolni tiklash" heroB="Parolni tiklash" lead="SMS yuborilmaydi: kodni klinika admini beradi." back={login} steps={doctor ? STAFF_STEPS : undefined}>
       {done ? (
-        <div className="empty ok"><span className="ill"><Icon name="check" size="xl" /></span><b className="h3">Parol yangilandi</b><p>Endi yangi parol bilan kirishingiz mumkin.</p><Button onClick={() => nav('/login')}>Kirish</Button></div>
+        <div className="empty ok"><span className="ill"><Icon name="check" size="xl" /></span><b className="h3">Parol yangilandi</b><p>Endi yangi parol bilan kirishingiz mumkin.</p><Button onClick={() => nav(login)}>Kirish</Button></div>
       ) : (
         <form className="st g16" onSubmit={submit} noValidate>
           <ol className="steps">{steps.map(([b, s], i) => <li key={i}><span className="sn">{i + 1}</span><div className="st g4"><b>{b}</b><div className="sm mu">{s}</div></div></li>)}</ol>
           <PhoneField label="Telefon raqam" value={phone} onChange={setPhone} error={err.phone} />
-          <Otp label="Bir martalik kod" value={code} onChange={setCode} error={err.code} hint="Kod 15 daqiqa amal qiladi." />
+          <Otp label="Bir martalik kod" length={CODE_LEN} value={code} onChange={setCode} error={err.code} hint="Kod 15 daqiqa amal qiladi." />
           <PasswordField label="Yangi parol" value={pw} onChange={e => setPw(e.target.value)} error={err.pw} placeholder="Kamida 8 belgi" autoComplete="new-password" />
           {err.other && <Note tone="bad" icon="alert">{err.other}</Note>}
           <Button type="submit" size="lg" block loading={busy}>Parolni yangilash</Button>
