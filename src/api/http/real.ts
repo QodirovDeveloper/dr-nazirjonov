@@ -14,6 +14,7 @@ import type {
   MessageOut, NotificationOut, PageConsultationOut, PageHistoryItemOut, PageNotificationOut, PatientMeOut, PatientRecordOut, PaymentCreateOut, PaymentOut,
   RecordVersionOut, UnreadCountOut,
 } from './schema'
+import { loginStore } from '../../lib/platform'
 
 /* What the server does not provide (listed in the README): reg_number in consultations, the doctors' read seq
    (double tick), sender names, voice duration, payment details inside a consultation, editing name / birth date,
@@ -30,8 +31,8 @@ async function doctors(): Promise<Doctor[]> {
 }
 let meCache: Patient | null = null
 const PAY_KEY = 'drn-pay-map'
-function payMap(): Record<string, string> { try { return JSON.parse(sessionStorage.getItem(PAY_KEY) ?? '{}') } catch { return {} } }
-function rememberPay(pid: string, cid: string) { try { sessionStorage.setItem(PAY_KEY, JSON.stringify({ ...payMap(), [pid]: cid })) } catch { /* ignore */ } }
+function payMap(): Record<string, string> { try { return JSON.parse(loginStore().getItem(PAY_KEY) ?? '{}') } catch { return {} } }
+function rememberPay(pid: string, cid: string) { try { loginStore().setItem(PAY_KEY, JSON.stringify({ ...payMap(), [pid]: cid })) } catch { /* ignore */ } }
 
 /* ---------- adapters ---------- */
 function doctorOf(b: DoctorBrief | MedicalDoctorBrief | null): Doctor | null {

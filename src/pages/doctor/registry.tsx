@@ -77,7 +77,7 @@ export function Registry() {
   const periodLong = f.days ? `${date(new Date(now - f.days * DAY).toISOString())} – ${date(new Date(now).toISOString())}` : 'Barcha vaqt'
   const docName = f.doctor_id ? shortName(docs.find(d => d.id === f.doctor_id)?.full_name ?? '') : 'Hammasi'
   const reset = () => { setF(START); setQText(''); setDxText('') }
-  const openRow = (r: RegistryEntry) => (r.record_id ? show({ k: 'record', recordId: r.record_id }) : toast('Hali imzolanmagan'))
+  const openRow = (r: RegistryEntry) => (r.record_id ? show({ k: 'record', recordId: r.record_id }) : toast('Hali imzolanmagan', 'info'))
   const svc = (r: RegistryEntry) => (r.service_kind === 'online' ? 'Onlayn' : 'Klinika')
   const dx = (r: RegistryEntry) => (r.diagnosis_code ? <span><b className="num">{r.diagnosis_code}</b> {r.diagnosis_text}</span> : <Chip k="uns" />)
   const exp = chief && <Button size="sm" disabled={!rows?.length} onClick={() => rows && show({ k: 'export', rows, period: periodLong })}><Icon name="down" size="s" /> Excel</Button>

@@ -77,6 +77,11 @@ export function Overlay({ title, label, onClose, children, foot, drawer, width }
 
 export function Toast() {
   const text = useToast(s => s.text)
+  const tone = useToast(s => s.tone)
   if (!text) return null
-  return <div className="toast" role="status" aria-live="polite"><Icon name="check" size="s" />{text}</div>
+  return (
+    <div className={`toast ${tone}`} role={tone === 'bad' ? 'alert' : 'status'} aria-live={tone === 'bad' ? 'assertive' : 'polite'}>
+      <Icon name={tone === 'bad' ? 'alert' : tone === 'info' ? 'info' : 'check'} size="s" />{text}
+    </div>
+  )
 }

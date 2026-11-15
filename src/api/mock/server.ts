@@ -8,6 +8,7 @@ import type {
   FileMeta, MedicalRecord, Message, Outcome, Patient, Payment, PaymentProvider, RecordDraft, RecordVersion,
   RegisterInput, RegistryEntry, RegistryFilter, ReportSummary, ResetCode, Service, ServerEvent, Session,
 } from '../types'
+import { loginStore } from '../../lib/platform'
 
 const LS_DB = 'drn-mock-db-v3'
 const SS_TOKEN = 'drn-session'
@@ -286,12 +287,12 @@ const delay = (ms = 240 + Math.random() * 200) => new Promise(r => setTimeout(r,
 type Who = { type: 'patient' | 'doctor' | 'admin'; id: string }
 function session(): Who | null {
   try {
-    const t = sessionStorage.getItem(SS_TOKEN)
+    const t = loginStore().getItem(SS_TOKEN)
     const m = t && t.match(/^mock:(patient|doctor|admin):(.+)$/)
     return m ? { type: m[1] as Who['type'], id: m[2] } : null
   } catch { return null }
 }
-function setSession(w: Who | null) { try { if (w) sessionStorage.setItem(SS_TOKEN, `mock:${w.type}:${w.id}`); else sessionStorage.removeItem(SS_TOKEN) } catch { /* ignore */ } }
+function setSession(w: Who | null) { try { if (w) loginStore().setItem(SS_TOKEN, `mock:${w.type}:${w.id}`); else loginStore().removeItem(SS_TOKEN) } catch { /* ignore */ } }
 function me(): PatientRow {
   const s = session()
   const p = s?.type === 'patient' ? db.patients.find(x => x.id === s.id) : null

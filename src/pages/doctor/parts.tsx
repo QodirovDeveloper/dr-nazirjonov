@@ -36,7 +36,7 @@ export function useAccept() {
       await st.load()
       st.open(id)
       nav(`/doctor/c/${id}`, { replace: pathname === `/doctor/c/${id}`, state: { from: '/doctor/active' } })
-    } catch (e) { toast(errorText(e)) }
+    } catch (e) { toast(errorText(e), 'bad') }
   }
 }
 export function AcceptButton({ id, size, block }: { id: string; size?: 'xs' | 'lg'; block?: boolean }) {
@@ -63,7 +63,7 @@ export function useVisitActions() {
   return {
     start: async (id: string) => {
       try { await api.doctor.start(id); toast('Koʻrik boshlandi'); await useDoctor.getState().load() }
-      catch (e) { toast(errorText(e)) }
+      catch (e) { toast(errorText(e), 'bad') }
     },
     /** A visit in progress: write its conclusion in the workplace. */
     work: (id: string) => { useDoctorUi.getState().setTab('rec'); nav(`/doctor/c/${id}`, { state: { from: '/doctor/schedule' } }) },

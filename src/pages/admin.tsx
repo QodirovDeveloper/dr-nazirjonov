@@ -241,7 +241,7 @@ export function AdminPatients() {
   }
   const toggle = async (p: AdminPatient) => {
     if (await run(async () => { await api.admin.patients.update(p.id, { is_active: !p.is_active }) })) { toast(p.is_active ? 'Hisob yopildi' : 'Hisob qayta ochildi'); load() }
-    else toast(runErr ?? 'Saqlanmadi')
+    else toast(runErr ?? 'Saqlanmadi', 'bad')
   }
   return (
     <Page title="Bemorlar">

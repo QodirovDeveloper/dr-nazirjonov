@@ -2,6 +2,7 @@
    and every failure turned into ApiError { status, code, detail } — the server's own error shape. */
 import axios, { AxiosError, type AxiosRequestConfig } from 'axios'
 import { API_BASE } from '../config'
+import { loginStore } from '../../lib/platform'
 import type { ErrorOut, TokenPairOut } from './schema'
 
 export class ApiError extends Error {
@@ -15,11 +16,11 @@ export class ApiError extends Error {
 const KEY = 'drn-tokens'
 export interface Tokens { access: string; refresh: string; account: TokenPairOut['account_type']; id: string }
 let tokens: Tokens | null = read()
-function read(): Tokens | null { try { const raw = sessionStorage.getItem(KEY); return raw ? JSON.parse(raw) as Tokens : null } catch { return null } }
+function read(): Tokens | null { try { const raw = loginStore().getItem(KEY); return raw ? JSON.parse(raw) as Tokens : null } catch { return null } }
 export function getTokens() { return tokens }
 export function setTokens(p: TokenPairOut | null) {
   tokens = p ? { access: p.access_token, refresh: p.refresh_token, account: p.account_type, id: p.account_id } : null
-  try { if (tokens) sessionStorage.setItem(KEY, JSON.stringify(tokens)); else sessionStorage.removeItem(KEY) } catch { /* private mode: memory only */ }
+  try { if (tokens) loginStore().setItem(KEY, JSON.stringify(tokens)); else loginStore().removeItem(KEY) } catch { /* private mode: memory only */ }
 }
 
 export const http = axios.create({ baseURL: API_BASE, timeout: 20_000, headers: { 'Content-Type': 'application/json' } })

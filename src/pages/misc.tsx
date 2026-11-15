@@ -20,9 +20,9 @@ export function PushPrompt() {
   const nav = useNavigate()
   const [help, setHelp] = useState(false)
   const enable = async () => {
-    if (typeof Notification === 'undefined') { toast('Bu brauzer bildirishnomani qoʻllamaydi'); return }
+    if (typeof Notification === 'undefined') { toast('Bu brauzer bildirishnomani qoʻllamaydi', 'bad'); return }
     const r = await Notification.requestPermission()
-    if (r === 'granted') { toast('Bildirishnomalar yoqildi'); nav('/') } else toast('Ruxsat berilmadi: brauzer sozlamalaridan yoqing')
+    if (r === 'granted') { toast('Bildirishnomalar yoqildi'); nav('/') } else toast('Ruxsat berilmadi: brauzer sozlamalaridan yoqing', 'bad')
   }
   return (
     <Shell noTab back="/" title="Bildirishnomalar">

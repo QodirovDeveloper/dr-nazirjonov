@@ -34,7 +34,8 @@ export function useDoctors() {
   useEffect(() => { if (!doctorsCache) api.doctors.list().then(x => { doctorsCache = x; setList(x) }, () => setList([])) }, [])
   return list
 }
-const greeting = () => { const h = new Date().getHours(); return h < 11 ? 'Xayrli tong' : h < 18 ? 'Xayrli kun' : 'Xayrli kech' }
+/** Morning from 5 to 11, day until 18, evening after that and through the night. */
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 11 ? 'Xayrli tong' : h >= 11 && h < 18 ? 'Xayrli kun' : 'Xayrli kech' }
 
 export function Home() {
   const dc = useDevice()

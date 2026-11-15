@@ -69,13 +69,16 @@ export const useAuth = create<AuthState>((set) => ({
 onSessionExpired(() => { useData.getState().clear(); signOutHooks.forEach(fn => fn()); useAuth.setState(GUEST) })
 
 /* ---------- toast ---------- */
-interface ToastState { text: string; show: (t: string) => void }
+/** ok: done (tick); bad: something failed (alert); info: a neutral note. */
+export type ToastTone = 'ok' | 'bad' | 'info'
+interface ToastState { text: string; tone: ToastTone; show: (t: string, tone?: ToastTone) => void }
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 export const useToast = create<ToastState>((set) => ({
   text: '',
-  show: (text) => { clearTimeout(toastTimer); set({ text }); toastTimer = setTimeout(() => set({ text: '' }), 2200) },
+  tone: 'ok',
+  show: (text, tone = 'ok') => { clearTimeout(toastTimer); set({ text, tone }); toastTimer = setTimeout(() => set({ text: '' }), tone === 'bad' ? 3200 : 2200) },
 }))
-export const toast = (t: string) => useToast.getState().show(t)
+export const toast = (t: string, tone?: ToastTone) => useToast.getState().show(t, tone)
 
 /* ---------- data ---------- */
 export interface Pending {
@@ -159,7 +162,7 @@ async function deliver(cid: string, item: Pending) {
     await st.loadMessages(cid)
   } catch (e) {
     useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? { ...p, state: 'failed' } : p) } }))
-    toast(errorText(e))
+    toast(errorText(e), 'bad')
   }
 }
 

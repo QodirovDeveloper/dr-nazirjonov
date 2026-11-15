@@ -26,18 +26,18 @@ export function Voice({ url, seconds, out, seed }: { url?: string; seconds: numb
   /* Browser recordings (WebM) often report duration = Infinity: the known length drives the progress instead. */
   const total = (a: HTMLAudioElement) => (Number.isFinite(a.duration) && a.duration > 0 ? a.duration : seconds || 1)
   const toggle = () => {
-    if (!url) { toast('Namuna xabar: ovoz fayli yoʻq'); return }
+    if (!url) { toast('Namuna xabar: ovoz fayli yoʻq', 'info'); return }
     if (!audio.current || audio.current.dataset.src !== url) {
       audio.current?.pause()
       const a = new Audio(); a.preload = 'auto'; a.src = url; a.dataset.src = url; audio.current = a
       a.ontimeupdate = () => setPos(Math.min(1, a.currentTime / total(a)))
       a.onended = () => { setPlaying(false); setPos(0) }
-      a.onerror = () => { setPlaying(false); toast('Ovozni ijro etib boʻlmadi') }
+      a.onerror = () => { setPlaying(false); toast('Ovozni ijro etib boʻlmadi', 'bad') }
     }
     const a = audio.current
     if (playing) { a.pause(); setPlaying(false); return }
     if (a.ended) a.currentTime = 0
-    a.play().then(() => setPlaying(true), () => { setPlaying(false); toast('Ovozni ijro etib boʻlmadi') })
+    a.play().then(() => setPlaying(true), () => { setPlaying(false); toast('Ovozni ijro etib boʻlmadi', 'bad') })
   }
   useEffect(() => () => audio.current?.pause(), [])
   const played = playing || pos > 0 ? Math.round(pos * bars) : out ? bars : 10
@@ -84,7 +84,7 @@ export function Bubble({ m, pending, out, read, who, record, onRetry }: {
     const name = file?.name ?? pending?.local?.name ?? 'fayl'
     const tag = /pdf/.test(file?.mime ?? pending?.local?.type ?? '') ? 'PDF' : /audio/.test(file?.mime ?? pending?.local?.type ?? '') ? 'AUDIO' : 'JPG'
     inner = (
-      <a className="fmsg" href={file?.url} target="_blank" rel="noopener" onClick={e => { if (!file?.url) { e.preventDefault(); toast('Namuna fayl: ochib boʻlmaydi') } }} style={{ color: 'inherit', textDecoration: 'none' }}>
+      <a className="fmsg" href={file?.url} target="_blank" rel="noopener" onClick={e => { if (!file?.url) { e.preventDefault(); toast('Namuna fayl: ochib boʻlmaydi', 'info') } }} style={{ color: 'inherit', textDecoration: 'none' }}>
         <span className="fic">{tag}</span><span className="gr"><b>{name}</b><small>{bytes(file?.size ?? pending?.local?.size ?? 0)}</small></span>
       </a>
     )
@@ -175,7 +175,7 @@ export function Composer({ cid }: { cid: string }) {
       }
       rec.current = r; r.start(); setSecs(0); secRef.current = 0; setLive(stream); setMode('rec')
       timer.current = setInterval(() => { secRef.current += 1; setSecs(s => s + 1) }, 1000)
-    } catch { toast('Mikrofonga ruxsat berilmadi') }
+    } catch { toast('Mikrofonga ruxsat berilmadi', 'bad') }
   }
   const stop = (keep: boolean) => {
     clearInterval(timer.current)
