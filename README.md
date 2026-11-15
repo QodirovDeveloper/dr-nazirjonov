@@ -43,6 +43,20 @@ Namuna maʼlumot: 6 shifokor, 12 bemor, oxirgi 4 haftadagi konsultatsiyalar, to�
 2. Bemor toʻlaydi → bosh shifokor navbatida paydo boʻladi → qabul qiladi, yozishadi, xulosani imzolaydi → bemor xulosani oladi → admin hisobotida daromad oshadi.
 3. Kamera va mikrofon `localhost` da ishlaydi; boshqa manzilda HTTPS kerak.
 
+## Android va iOS ilova (Capacitor)
+
+Xuddi shu React kod telefon ilovasiga oʻraladi. Ilovada bemor va shifokor bor (kirish sahifasida «Shifokormisiz? Xodimlar kirishi»), admin faqat web-saytda.
+
+```bash
+npm run build:app   # mobil build (.env.mobile) + android/ ga koʻchirish
+npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+- Kerak: Android SDK va **JDK 21** (`JAVA_HOME`). Java 25 bilan Gradle 8.14 ishlamaydi.
+- Ikonka va ochilish ekrani: `python scripts/make_app_icons.py`.
+- Hozir ilova **mock** rejimida. Real server uchun avval domen va HTTPS kerak: telefonlar oddiy `http://` ga ulanmaydi.
+- iOS uchun Mac (yoki bulutli build) kerak.
+
 ## Real serverda hali yoʻq yoki kutilayotgan narsalar
 
 - **Toʻlov:** xizmatga IKPU kodi va qadoq kodi qoʻyilmaguncha server `fiscal_data_missing` qaytaradi. Admin → Xizmatlar sahifasida kiritiladi.

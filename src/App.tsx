@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { useDevice } from './lib/device'
+import { IS_APP } from './lib/platform'
 import { useTheme } from './lib/theme'
 import { AdminDashboard, AdminDoctors, AdminPatients, AdminPayments, AdminProfile, AdminServices } from './pages/admin'
 import { AdminLogin, Login, Register, Reset, StaffLogin } from './pages/auth'
@@ -82,13 +83,16 @@ export default function App() {
           <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
           <Route path="/reset" element={<GuestOnly><Reset /></GuestOnly>} />
           <Route path="/staff/login" element={<GuestOnly><StaffLogin /></GuestOnly>} />
-          <Route path="/admin/login" element={<GuestOnly><AdminLogin /></GuestOnly>} />
-          <Route path="/admin" element={<AdminOnly><AdminDashboard /></AdminOnly>} />
-          <Route path="/admin/doctors" element={<AdminOnly><AdminDoctors /></AdminOnly>} />
-          <Route path="/admin/patients" element={<AdminOnly><AdminPatients /></AdminOnly>} />
-          <Route path="/admin/payments" element={<AdminOnly><AdminPayments /></AdminOnly>} />
-          <Route path="/admin/services" element={<AdminOnly><AdminServices /></AdminOnly>} />
-          <Route path="/admin/profile" element={<AdminOnly><AdminProfile /></AdminOnly>} />
+          {/* Admin works on the website only; the phone app leaves these pages out. */}
+          {!IS_APP && <>
+            <Route path="/admin/login" element={<GuestOnly><AdminLogin /></GuestOnly>} />
+            <Route path="/admin" element={<AdminOnly><AdminDashboard /></AdminOnly>} />
+            <Route path="/admin/doctors" element={<AdminOnly><AdminDoctors /></AdminOnly>} />
+            <Route path="/admin/patients" element={<AdminOnly><AdminPatients /></AdminOnly>} />
+            <Route path="/admin/payments" element={<AdminOnly><AdminPayments /></AdminOnly>} />
+            <Route path="/admin/services" element={<AdminOnly><AdminServices /></AdminOnly>} />
+            <Route path="/admin/profile" element={<AdminOnly><AdminProfile /></AdminOnly>} />
+          </>}
           <Route path="/" element={<Private><Home /></Private>} />
           <Route path="/push" element={<Private><PushPrompt /></Private>} />
           <Route path="/new" element={<Private><NewConsultation /></Private>} />

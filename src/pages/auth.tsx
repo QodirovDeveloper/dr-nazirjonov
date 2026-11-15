@@ -4,6 +4,7 @@ import { api, errorCode, errorText } from '../api'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { parseBirth, toE164 } from '../lib/format'
+import { IS_APP } from '../lib/platform'
 import { CLINIC_PHONE } from '../lib/status'
 import { toast, useAuth } from '../stores/app'
 import { Icon, Spike } from '../ui/Icon'
@@ -94,6 +95,8 @@ export function Login() {
           <Button kind="gh" size="sm" onClick={() => nav('/reset')}>Parolni unutdingizmi?</Button>
           <Button kind="gh" size="sm" onClick={() => nav('/register')}>Roʻyxatdan oʻtish</Button>
         </div>
+        {/* One app for patients and doctors: doctors switch to their own sign-in here. On the web they use /staff/login. */}
+        {IS_APP && <button type="button" className="lnk sm" style={{ alignSelf: 'center' }} onClick={() => nav('/staff/login')}>Shifokormisiz? Xodimlar kirishi</button>}
       </form>
     </AuthWrap>
   )
