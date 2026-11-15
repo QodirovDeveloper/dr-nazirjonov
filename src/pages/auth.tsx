@@ -1,9 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { api, errorCode, errorText, IS_MOCK, TEST_ADMIN, TEST_LOGIN, TEST_STAFF } from '../api'
+import { api, errorCode, errorText } from '../api'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
-import { localDigits, parseBirth, toE164 } from '../lib/format'
+import { parseBirth, toE164 } from '../lib/format'
 import { CLINIC_PHONE } from '../lib/status'
 import { toast, useAuth } from '../stores/app'
 import { Icon, Spike } from '../ui/Icon'
@@ -94,7 +94,6 @@ export function Login() {
           <Button kind="gh" size="sm" onClick={() => nav('/reset')}>Parolni unutdingizmi?</Button>
           <Button kind="gh" size="sm" onClick={() => nav('/register')}>Roʻyxatdan oʻtish</Button>
         </div>
-        {IS_MOCK && <button type="button" className="lnk sm" style={{ alignSelf: 'center' }} onClick={() => { setPhone(localDigits(TEST_LOGIN.phone)); setPw(TEST_LOGIN.password) }}>Sinov hisobini toʻldirish</button>}
       </form>
     </AuthWrap>
   )
@@ -123,7 +122,6 @@ export function StaffLogin() {
       else setErr({ other: errorText(ex) })
     } finally { setBusy(false) }
   }
-  const fill = (a: { phone: string; password: string }) => { setPhone(localDigits(a.phone)); setPw(a.password); setErr({}) }
   return (
     <AuthWrap title="Xodimlar kirishi" heroB="Ish joyiga kirish"
       lead="Shifokor hisobingiz bilan kiring." steps={[['Navbatdagi bemorni qabul qilasiz', 'Bosh shifokor koʻradi'], ['Suhbatda yozishasiz', 'Matn, ovoz, rasm va PDF'], ['Xulosani imzolaysiz', 'Reyestrga avtomatik tushadi']]}
@@ -135,12 +133,6 @@ export function StaffLogin() {
         {err.other && <Note tone="bad" icon="alert">{err.other}</Note>}
         <Button type="submit" size="lg" block loading={busy} disabled={!!err.lock}>Kirish</Button>
         <div className="rw bt wr g8"><Button kind="gh" size="sm" onClick={() => nav('/reset')}>Parolni unutdingizmi?</Button></div>
-        {IS_MOCK && (
-          <div className="rw g16 wr" style={{ justifyContent: 'center' }}>
-            <button type="button" className="lnk sm" onClick={() => fill(TEST_STAFF.chief)}>Sinov: bosh shifokor</button>
-            <button type="button" className="lnk sm" onClick={() => fill(TEST_STAFF.specialist)}>Sinov: kardiolog</button>
-          </div>
-        )}
       </form>
     </AuthWrap>
   )
@@ -248,7 +240,6 @@ export function Reset() {
           <PasswordField label="Yangi parol" value={pw} onChange={e => setPw(e.target.value)} error={err.pw} placeholder="Kamida 8 belgi" autoComplete="new-password" />
           {err.other && <Note tone="bad" icon="alert">{err.other}</Note>}
           <Button type="submit" size="lg" block loading={busy}>Parolni yangilash</Button>
-          {IS_MOCK && <button type="button" className="lnk sm" style={{ alignSelf: 'center' }} onClick={() => { setPhone(localDigits(TEST_LOGIN.phone)); setCode(TEST_LOGIN.resetCode) }}>Sinov kodini toʻldirish</button>}
         </form>
       )}
     </AuthWrap>
@@ -287,7 +278,6 @@ export function AdminLogin() {
         {err.lock && <Note tone="bad" icon="lock">15 daqiqada 5 marta xato kiritildi. <b className="tn">{err.lock}</b> dan keyin qayta urinib koʻring.</Note>}
         {err.other && <Note tone="bad" icon="alert">{err.other}</Note>}
         <Button type="submit" size="lg" block loading={busy} disabled={!!err.lock}>Kirish</Button>
-        {IS_MOCK && <button type="button" className="lnk sm" style={{ alignSelf: 'center' }} onClick={() => { setPhone(localDigits(TEST_ADMIN.phone)); setPw(TEST_ADMIN.password); setErr({}) }}>Sinov: admin</button>}
       </form>
     </AuthWrap>
   )
