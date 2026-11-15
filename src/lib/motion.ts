@@ -3,6 +3,12 @@
 /** Quick, settled spring for things that slide between places (the menu pill). */
 export const SPRING = { type: 'spring', stiffness: 560, damping: 42, mass: 0.8 } as const
 
+/** Sheets and drawers: slides in fast and settles without a bounce. */
+export const SHEET_SPRING = { type: 'spring', stiffness: 420, damping: 40, mass: 0.9 } as const
+
+/** List rows: they slide to their new place when rows above them come or go. */
+export const ROW_SPRING = { type: 'spring', stiffness: 500, damping: 44, mass: 0.8 } as const
+
 export const EASE_OUT = 'cubic-bezier(.22,1,.36,1)'
 export const DUR_PAGE = 260
 

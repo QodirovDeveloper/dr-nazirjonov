@@ -1,5 +1,6 @@
 /* The doctor's workplace, prototype B: WORK_B (laptop: grouped table + side panel), DPH_LIST (phone cards) and DPH_WORK (phone case screen). */
 import { Fragment, useEffect, useRef, type KeyboardEvent } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import type { DoctorCase } from '../../api/types'
 import { Shell } from '../../layout/Shell'
@@ -8,6 +9,7 @@ import {
 } from '../../lib/doctor'
 import { useDevice } from '../../lib/device'
 import { initials, isToday, minutes, phone as fmtPhone, time } from '../../lib/format'
+import { ROW_SPRING } from '../../lib/motion'
 import { cap } from '../../lib/status'
 import { useAuth, useData } from '../../stores/app'
 import { findCase, useDoctor, useDoctorUi, type WorkTab } from '../../stores/doctor'
@@ -70,7 +72,7 @@ function WorkTable({ selId }: { selId: string | null }) {
   const grp = (t: string, arr: Item[], s?: boolean) => arr.length > 0 && (
     <Fragment key={t}>
       <div className={`bgh${s ? ' s' : ''}`}>{t} · {arr.length}</div>
-      {arr.map(x => <BRow key={x.c.id} x={x} sel={x.c.id === id} now={now} meId={me.id} onSelect={select} />)}
+      <AnimatePresence initial={false}>{arr.map(x => <BRow key={x.c.id} x={x} sel={x.c.id === id} now={now} meId={me.id} onSelect={select} />)}</AnimatePresence>
     </Fragment>
   )
   let table
@@ -92,7 +94,7 @@ function WorkTable({ selId }: { selId: string | null }) {
       <div className="wkB">
         <div className="bmain">
           <div className="rw bt g16 wr" style={{ marginBottom: 14 }}><h1 className="h1">{chief ? 'Konsultatsiyalar' : 'Yoʻnaltirilgan bemorlar'}</h1>{legend}</div>
-          <div className="btable">{table}</div>
+          <m.div className="btable" layoutScroll>{table}</m.div>
         </div>
         <Panel cs={cs} />
       </div>
@@ -106,21 +108,30 @@ function BRow({ x, sel, now, meId, onSelect }: { x: Item; sel: boolean; now: num
   const away = referredAway(c, meId)
   const line: LineKind = k === 'q' ? (w >= WAIT_HOT ? 'qh' : 'q') : k === 'r' ? 's' : away ? 'r' : unseen >= UNSEEN_HOT ? 'ah' : 'a'
   const st = k === 'q' ? <span className={`bst${w >= WAIT_HOT ? ' s' : ''}`}><Icon name="clock" size="xs" />Navbatda <span className="num">{waitClock(c, now)}</span></span>
-    : unseen >= UNSEEN_HOT ? <span className="bst s"><Icon name="phone" size="xs" />Bemor oʻqimadi · {unseen} daq</span>
+    : unseen >= UNSEEN_HOT ? <span className="bst s"><Icon name="phone" size="xs" />Bemor oʻqimadi · {minutes(unseen)}</span>
     : away && c.doctor ? <span className="bst">{cap(c.doctor.specialty)}da · {shortName(c.doctor.full_name)}</span>
     : k === 'r' ? <span className="bst">{c.new_referral ? 'Yangi yoʻnaltirildi' : 'Yoʻnaltirildi'} · {lastStamp(c)}</span>
     : <span className="bst">{c.unread ? `${c.unread} ta yangi xabar` : 'Javob kutilmoqda'}</span>
   return (
-    <div className={`btr${sel ? ' sel' : ''}`} role="button" tabIndex={0} aria-label={`${c.patient.full_name}, ${c.patient.age} yosh`} aria-current={sel || undefined} onClick={() => onSelect(c.id)} onKeyDown={onKey(() => onSelect(c.id))}>
+    <m.div {...rowMotion(`row-${c.id}`)} className={`btr${sel ? ' sel' : ''}`} role="button" tabIndex={0} aria-label={`${c.patient.full_name}, ${c.patient.age} yosh`} aria-current={sel || undefined} onClick={() => onSelect(c.id)} onKeyDown={onKey(() => onSelect(c.id))}>
       <span className="gr"><b>{c.patient.full_name}<small> {c.patient.age} · {sexText(c.patient.gender)}</small></b><span className="s1">{c.complaint}</span></span>
       <MiniLine kind={line} />
       {st}
       <span className="bac">
         {k === 'q' ? <AcceptButton id={c.id} size="xs" /> : <Button kind="sec" size="xs" onClick={e => { e.stopPropagation(); onSelect(c.id) }}>{sel ? 'Ochiq' : 'Ochish'}</Button>}
       </span>
-    </div>
+    </m.div>
   )
 }
+
+/**
+ * A case row or card moves to its new place when others come or go, and flies from
+ * "Navbatda" to "Suhbatda" when accepted (same layoutId in both groups). New ones fade in.
+ */
+const rowMotion = (layoutId: string) => ({
+  layoutId, layout: 'position' as const, transition: ROW_SPRING,
+  initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 },
+})
 
 function VisitRow({ v }: { v: DoctorCase }) {
   const show = useDoctorUi(s => s.show)
@@ -205,7 +216,7 @@ function CaseList({ kind }: { kind: 'queue' | 'active' | 'all' }) {
   else rows = groups.map(([t, xs, s]) => xs.length > 0 && (
     <Fragment key={t}>
       <div className={`bgh${s ? ' s' : ''}`}>{t} · {xs.length}</div>
-      {xs.map(x => <Card key={x.c.id} x={x} now={now} onOpen={open} />)}
+      <AnimatePresence initial={false}>{xs.map(x => <Card key={x.c.id} x={x} now={now} onOpen={open} />)}</AnimatePresence>
     </Fragment>
   ))
   return (
@@ -223,7 +234,7 @@ function Card({ x, now, onOpen }: { x: Item; now: number; onOpen: (id: string) =
   const hot = isHot(c, now)
   const line: LineKind = k === 'q' ? (w >= WAIT_HOT ? 'qh' : 'q') : k === 'r' ? 's' : unseen >= UNSEEN_HOT ? 'ah' : 'a'
   return (
-    <div className={`bcard${hot ? ' s' : ''}`} role="button" tabIndex={0} aria-label={`${c.patient.full_name}, ${c.patient.age} yosh`} onClick={() => onOpen(c.id)} onKeyDown={onKey(() => onOpen(c.id))}>
+    <m.div {...rowMotion(`card-${c.id}`)} className={`bcard${hot ? ' s' : ''}`} role="button" tabIndex={0} aria-label={`${c.patient.full_name}, ${c.patient.age} yosh`} onClick={() => onOpen(c.id)} onKeyDown={onKey(() => onOpen(c.id))}>
       <div className="rw g10">
         <Avatar ini={initials(c.patient.full_name)} size="sm" />
         <span className="gr"><b>{c.patient.full_name}</b><span className="xs mu2" style={{ display: 'block' }}>{c.patient.age} · {sexText(c.patient.gender)}</span></span>
@@ -235,7 +246,7 @@ function Card({ x, now, onOpen }: { x: Item; now: number; onOpen: (id: string) =
           : unseen >= UNSEEN_HOT ? <span className="bst s"><Icon name="phone" size="xs" />{minutes(unseen)} oʻqimadi · {fmtPhone(c.patient.phone)}</span>
           : <span className="bst">{c.unread ? `${c.unread} ta yangi` : lastStamp(c)}</span>}
       </div>
-    </div>
+    </m.div>
   )
 }
 

@@ -96,7 +96,7 @@ export function Shell({ children, ...o }: ShellOpts & { children: ReactNode }) {
     return (
       <div className={`app ph${tab ? ' has-tab' : ''}`}>
         {!o.noHdr && <Header {...o} />}
-        <main className={`main${o.fix ? ' fix' : ''}`} ref={main} id="main">{children}</main>
+        <m.main className={`main${o.fix ? ' fix' : ''}`} ref={main} id="main" layoutScroll>{children}</m.main>
         {o.foot}
         {tab && <TabBar />}
       </div>
@@ -106,7 +106,7 @@ export function Shell({ children, ...o }: ShellOpts & { children: ReactNode }) {
     <div className="app row wide">
       <Rail />
       <div className="colx">
-        <main className={`main${o.fix ? ' fix' : ''}`} ref={main} id="main">{children}</main>
+        <m.main className={`main${o.fix ? ' fix' : ''}`} ref={main} id="main" layoutScroll>{children}</m.main>
       </div>
     </div>
   )
