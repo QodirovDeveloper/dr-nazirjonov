@@ -1,13 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { m } from 'motion/react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { doctorSub } from '../lib/doctor'
 import { useDevice, type DeviceClass } from '../lib/device'
 import { initials } from '../lib/format'
+import { enterPage, SPRING } from '../lib/motion'
 import { useAuth, useData } from '../stores/app'
 import { Icon, Spike, type IconName } from '../ui/Icon'
 import { IconButton } from '../ui/kit'
 
 type NavItem = [string, string, IconName]
+
+/** The highlight behind the active menu item; it slides to the next item instead of jumping. */
+function Pill({ on, group }: { on: boolean; group: string }) {
+  return on ? <m.i className="npill" layoutId={group} transition={SPRING} aria-hidden="true" /> : null
+}
 const PATIENT_NAV: NavItem[] = [['/', 'Asosiy', 'home'], ['/consultations', 'Konsultatsiyalar', 'chat'], ['/records', 'Xulosalar', 'doc'], ['/profile', 'Profil', 'user']]
 /** The doctor's menu: four tabs on the phone, three rail items on wider screens (prototype NAV.docPh / docLp). */
 function doctorNav(dc: DeviceClass, chief: boolean): NavItem[] {
@@ -79,6 +86,9 @@ export function Shell({ children, ...o }: ShellOpts & { children: ReactNode }) {
   const dc = useDevice()
   const main = useRef<HTMLDivElement>(null)
   const { pathname } = useLocation()
+  const who = useWho()
+  const tab = who.nav.findIndex(([to]) => to === who.key(pathname))
+  useLayoutEffect(() => { enterPage(main.current, pathname, tab) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!o.end) main.current?.scrollTo(0, 0) }, [pathname, o.end])
   useLayoutEffect(() => { if (o.end && main.current) main.current.scrollTop = main.current.scrollHeight }, [o.end, o.endKey])
   if (dc === 'ph') {
@@ -135,7 +145,7 @@ function TabBar() {
     <nav className="tabbar" aria-label="Asosiy menyu">
       {who.nav.map(([to, label, ic]) => (
         <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}>
-          <Icon name={ic} /><span>{label}</span>
+          <Pill on={to === k} group="tab-pill" /><Icon name={ic} /><span>{label}</span>
         </NavLink>
       ))}
     </nav>
@@ -162,10 +172,10 @@ function Rail() {
     <aside className="rail" aria-label="Asosiy menyu">
       <span className="lg"><Spike /></span>
       {who.nav.map(([to, label, ic]) => (
-        <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}><Icon name={ic} /><span>{label}</span></NavLink>
+        <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}><Pill on={to === k} group="rail-pill" /><Icon name={ic} /><span>{label}</span></NavLink>
       ))}
       <div className="bot">
-        {who.notifications && <NavLink to={who.notifications} className={pathname.startsWith(who.notifications) ? 'on' : ''}><Icon name="bell" />{unread > 0 && <i className="dot" />}<span>Xabarlar</span></NavLink>}
+        {who.notifications && <NavLink to={who.notifications} className={pathname.startsWith(who.notifications) ? 'on' : ''}><Pill on={pathname.startsWith(who.notifications)} group="rail-pill" /><Icon name="bell" />{unread > 0 && <i className="dot" />}<span>Xabarlar</span></NavLink>}
         <span className="dd" ref={menu}>
           <button type="button" className="av sm" aria-label="Profil menyusi" aria-expanded={open} onClick={() => setOpen(o => !o)}>{who.ini}</button>
           {open && (

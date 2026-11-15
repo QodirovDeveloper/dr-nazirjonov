@@ -3,6 +3,10 @@
 :root {
   /* Palette 2026-11-14 (premium medical, navy + blue). Secondary text is #5c6b80, not #718096:
      #718096 is 3.8:1 on the background, below the 4.5:1 minimum for small text. */
+  /* Motion: short and calm. Pages 260ms, small state changes 150ms. */
+  --dur-fast: 150ms;
+  --dur: 240ms;
+  --ease-out: cubic-bezier(.22,1,.36,1);
   --canvas: #f4f8fc;
   --surface: #ffffff;
   --surface-2: #eaf1f8;

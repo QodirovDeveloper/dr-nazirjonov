@@ -825,3 +825,14 @@
   .bdsel .asel.ph{color:var(--ink-3)}
   .bdsel .i{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ink-3)}
 }
+
+/* Motion: the sliding highlight behind the active menu item (Shell Pill). The link keeps its own
+   stacking context so the pill sits behind the icon and label but above the link's background. */
+@layer components {
+  .tabbar :is(button,a),.rail :is(button,a){position:relative;isolation:isolate;transition:color var(--dur-fast) var(--ease-out)}
+  .npill{position:absolute;inset:0;border-radius:inherit;z-index:-1;display:block}
+  .tabbar :is(button,a).on,.rail :is(button,a).on,.dark .tabbar :is(button,a).on{background:transparent;box-shadow:none}
+  .tabbar .npill{background:var(--surface)}
+  .rail .npill{background:var(--primary)}
+  .dark .tabbar .npill{background:var(--primary);box-shadow:0 8px 20px rgba(38,104,214,.45)}
+}
