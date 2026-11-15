@@ -9,7 +9,6 @@ import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { firstName, initials, isTomorrow, longDate, som, time, weekday } from '../lib/format'
 import { specialtyOf } from '../lib/specialty'
-import { toggleTheme, useTheme } from '../lib/theme'
 import { headline, journey, stageOf, type Stage } from '../lib/status'
 import { currentConsultation, useAuth, useData, visitOf } from '../stores/app'
 import { Icon } from '../ui/Icon'
@@ -45,7 +44,6 @@ export function Home() {
   const doctors = useDoctors()
   const { list, error, reload } = useConsultations()
   const unread = useData(s => s.unread)
-  const theme = useTheme()
   const [cancel, setCancel] = useState<Consultation | null>(null)
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick(x => x + 1), 30_000); return () => clearInterval(t) }, [])
@@ -68,7 +66,6 @@ export function Home() {
     <div className="htop">
       <button type="button" className="av" onClick={() => nav('/profile')} aria-label="Profil">{me ? initials(me.full_name) : ''}</button>
       <div className="gr"><b>{me ? firstName(me.full_name) : ''}</b><span className="sm mu">{greeting()}</span></div>
-      <button type="button" className="cib" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Kunduzgi rejim' : 'Tungi rejim'}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></button>
       <button type="button" className="cib" onClick={() => nav('/notifications')} aria-label="Bildirishnomalar"><Icon name="bell" />{unread > 0 && <i className="dot" />}</button>
     </div>
   )

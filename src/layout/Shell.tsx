@@ -3,7 +3,6 @@ import { NavLink, useLocation, useNavigate } from 'react-router'
 import { doctorSub } from '../lib/doctor'
 import { useDevice, type DeviceClass } from '../lib/device'
 import { initials } from '../lib/format'
-import { toggleTheme, useTheme } from '../lib/theme'
 import { useAuth, useData } from '../stores/app'
 import { Icon, Spike, type IconName } from '../ui/Icon'
 import { IconButton } from '../ui/kit'
@@ -149,7 +148,6 @@ function Rail() {
   const k = who.key(pathname)
   const unread = useData(s => s.unread)
   const logout = useAuth(s => s.logout)
-  const theme = useTheme()
   const nav = useNavigate()
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLSpanElement>(null)
@@ -167,7 +165,6 @@ function Rail() {
         <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}><Icon name={ic} /><span>{label}</span></NavLink>
       ))}
       <div className="bot">
-        <button type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Kunduzgi rejimga oʻtish' : 'Tungi rejimga oʻtish'}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /><span>{theme === 'dark' ? 'Kunduzgi' : 'Tungi'}</span></button>
         {who.notifications && <NavLink to={who.notifications} className={pathname.startsWith(who.notifications) ? 'on' : ''}><Icon name="bell" />{unread > 0 && <i className="dot" />}<span>Xabarlar</span></NavLink>}
         <span className="dd" ref={menu}>
           <button type="button" className="av sm" aria-label="Profil menyusi" aria-expanded={open} onClick={() => setOpen(o => !o)}>{who.ini}</button>
