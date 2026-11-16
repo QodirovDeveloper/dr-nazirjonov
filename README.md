@@ -53,7 +53,7 @@ npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.a
 ```
 
 - Kerak: Android SDK va **JDK 21**. Java 25 bilan Gradle 8.14 ishlamaydi. Bu kompyuterda JDK 21: `C:\Users\Intel\.jdks\jdk-21.0.13+9`. PowerShell'da: `$env:JAVA_HOME="$env:USERPROFILE\.jdks\jdk-21.0.13+9"; npm run apk`.
-- Ikonka va ochilish ekrani: `python scripts/make_app_icons.py`.
+- Ikonka va ochilish ekrani: logotip fayllari `assets/app-icon/` da (1024 px asosiy, Android uchun 48–192 px, Play Market uchun 512 px). Ularni almashtirib, `python scripts/make_app_icons.py` ni ishga tushiring.
 - Hozir ilova **mock** rejimida. Real server uchun avval domen va HTTPS kerak: telefonlar oddiy `http://` ga ulanmaydi.
 - iOS uchun Mac (yoki bulutli build) kerak.
 
