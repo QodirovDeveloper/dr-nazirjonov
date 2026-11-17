@@ -661,7 +661,7 @@ export const mock = {
     totpDisable: () => call(() => { const d = meDoctor(); d.totp_enabled = false; return doctorMeOut(d) }),
     /** POST /me/photo/ — mirrors the server: JPEG, PNG or WEBP up to 5 MB; the photo is kept as a data: URL. */
     uploadPhoto: async (file: File, onProgress?: (pct: number) => void): Promise<DoctorMe> => {
-      if (!PHOTO_TYPES.includes(file.type)) fail(415, 'unsupported_media_type', 'Faqat JPEG, PNG yoki WEBP rasm yuklang.')
+      if (!PHOTO_TYPES.includes(file.type)) fail(415, 'unsupported_file_type', 'Faqat JPEG, PNG yoki WEBP rasm yuklang.')
       if (file.size > PHOTO_MAX) fail(413, 'file_too_large', 'Rasm 5 MB dan katta.')
       const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file) })
       for (const pct of [25, 60, 90]) { await delay(120); onProgress?.(pct) }
