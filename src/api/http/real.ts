@@ -6,7 +6,7 @@ import type {
   AppNotification, Consultation, ConsultationStatus, Doctor, DoctorCase, DoctorMe, DoctorQueue, FileMeta, MedicalRecord, Message, NotificationType, Outcome,
   Patient, Payment, PaymentProvider, RecordDraft, RecordVersion, RegisterInput, RegistryEntry, RegistryFilter, Service, ServerEvent, Session, Specialty,
 } from '../types'
-import { ApiError, get, getTokens, http, post, put } from './client'
+import { ApiError, del, get, getTokens, http, post, put } from './client'
 import { adminSide } from './admin'
 import { login, logout, register, resetPassword, sessionType } from './auth'
 import type {
@@ -15,6 +15,7 @@ import type {
   RecordVersionOut, UnreadCountOut,
 } from './schema'
 import { loginStore } from '../../lib/platform'
+import { assetUrl } from '../config'
 
 /* What the server does not provide (listed in the README): reg_number in consultations, the doctors' read seq
    (double tick), sender names, voice duration, payment details inside a consultation, editing name / birth date,
@@ -26,7 +27,7 @@ const DAY = 864e5
 /* ---------- small caches: doctors (for is_chief and names), me, payment → consultation ---------- */
 let doctorsCache: Doctor[] | null = null
 async function doctors(): Promise<Doctor[]> {
-  doctorsCache ??= (await get<DoctorPublicOut[]>('/doctors/')).map(d => ({ id: d.id, full_name: d.full_name, bio: d.bio ?? null, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: true }))
+  doctorsCache ??= (await get<DoctorPublicOut[]>('/doctors/')).map(d => ({ id: d.id, full_name: d.full_name, bio: d.bio ?? null, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: true, image: assetUrl(d.image) }))
   return doctorsCache
 }
 let meCache: Patient | null = null
@@ -38,7 +39,7 @@ function rememberPay(pid: string, cid: string) { try { loginStore().setItem(PAY_
 function doctorOf(b: DoctorBrief | MedicalDoctorBrief | null): Doctor | null {
   if (!b) return null
   const known = doctorsCache?.find(d => d.id === b.id)
-  return known ?? { id: b.id, full_name: b.full_name, specialty: b.specialty as Specialty, bio: null, is_chief: false, is_active: true }
+  return known ?? { id: b.id, full_name: b.full_name, specialty: b.specialty as Specialty, bio: null, is_chief: false, is_active: true, image: assetUrl(b.image) }
 }
 function patientOf(p: PatientMeOut): Patient {
   return { id: p.id, full_name: p.full_name, phone: p.phone, birth_date: p.birth_date, gender: p.gender, age: p.age, totp_enabled: p.totp_enabled, is_active: true, consent_version: 1, consent_accepted_at: p.created_at }
@@ -62,7 +63,7 @@ function versionOf(v: RecordVersionOut): RecordVersion {
   return {
     version: v.version, complaints: v.complaints ?? '', anamnesis: v.anamnesis ?? '', diagnosis_code: v.diagnosis_code ?? '', diagnosis_text: v.diagnosis_text,
     treatment: v.treatment ?? '', follow_up_at: v.follow_up_at, reason: v.reason, created_at: v.created_at,
-    author: doctorOf(v.author) ?? { id: '', full_name: '—', specialty: 'nevropatolog', bio: null, is_chief: false, is_active: true },
+    author: doctorOf(v.author) ?? { id: '', full_name: '—', specialty: 'nevropatolog', bio: null, is_chief: false, is_active: true, image: null },
   }
 }
 /** The server keeps one record per consultation; the app uses the consultation id as the record id. */
@@ -189,7 +190,7 @@ function caseOf(c: QueueItemOut | ConsultationDetailOut, isNew = false): DoctorC
     basis: c.parent_id ? { date: c.paid_at ?? c.created_at, code: null } : null,
   }
 }
-const doctorMeOf = (d: DoctorMeOut): DoctorMe => ({ id: d.id, full_name: d.full_name, bio: d.bio, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: true, phone: d.phone, totp_enabled: d.totp_enabled })
+const doctorMeOf = (d: DoctorMeOut): DoctorMe => ({ id: d.id, full_name: d.full_name, bio: d.bio, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: true, phone: d.phone, totp_enabled: d.totp_enabled, image: assetUrl(d.image) })
 const draftOf = (d: RecordDraftOut): RecordDraft => ({ complaints: d.complaints ?? '', anamnesis: d.anamnesis ?? '', diagnosis_code: d.diagnosis_code ?? '', diagnosis_text: d.diagnosis_text ?? '', treatment: d.treatment ?? '', saved_at: null })
 const ymd = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
@@ -197,6 +198,23 @@ const doctorSide: MockApi['doctor'] = {
   me: async () => { await doctors().catch(() => null); return (doctorMe = doctorMeOf(await get<DoctorMeOut>('/me/'))) },
   totpEnable: async code => { await post('/auth/totp/confirm/', { code }); return (doctorMe = doctorMeOf(await get<DoctorMeOut>('/me/'))) },
   totpDisable: async () => notReady(),
+  /** POST /me/photo/ (multipart `file`; JPEG, PNG or WEBP up to 5 MB). The answer is the profile with the new `image`. */
+  uploadPhoto: async (file, onProgress) => {
+    const form = new FormData()
+    form.append('file', file)
+    const r = await http.post<DoctorMeOut>('/me/photo/', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: e => { if (e.total) onProgress?.(Math.round((e.loaded / e.total) * 100)) },
+    })
+    doctorsCache = null
+    return (doctorMe = doctorMeOf(r.data))
+  },
+  /** DELETE /me/photo/ (204), then the fresh profile. */
+  deletePhoto: async () => {
+    await del('/me/photo/')
+    doctorsCache = null
+    return (doctorMe = doctorMeOf(await get<DoctorMeOut>('/me/')))
+  },
   queue: async () => {
     await doctors().catch(() => null)
     const q = await get<QueueOut>('/doctor/queue/')

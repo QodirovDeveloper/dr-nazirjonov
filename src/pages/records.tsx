@@ -70,7 +70,7 @@ export function RecordPage() {
       <span className="rw g6 xs" style={{ color: 'var(--signal-soft)', fontWeight: 700, letterSpacing: '.08em' }}><Icon name="check" size="xs" /> IMZOLANGAN · {date(r.signed_at)}</span>
       <span className="num" style={{ opacity: 0.7 }}>{v.diagnosis_code}</span>
       <h1 className="d1" style={{ color: 'var(--on-primary)', fontSize: 32 }}>{v.diagnosis_text}</h1>
-      <div className="rw g10 sm" style={{ opacity: 0.85 }}><Avatar ini={initials(v.author.full_name)} size="sm" /><span>{v.author.full_name}, {specLabel(v.author.specialty)}</span></div>
+      <div className="rw g10 sm" style={{ opacity: 0.85 }}><Avatar ini={initials(v.author.full_name)} src={v.author.image} size="sm" /><span>{v.author.full_name}, {specLabel(v.author.specialty)}</span></div>
     </section>
   )
   const todo = (

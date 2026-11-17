@@ -12,6 +12,7 @@ import { findCase, useDoctor, useDoctorUi } from '../../stores/doctor'
 import { Icon, type IconName } from '../../ui/Icon'
 import { Avatar, Button, Empty, ErrorBlock, Note, Skeleton } from '../../ui/kit'
 import { Overlay } from '../../ui/Overlay'
+import { PhotoUpload } from '../../ui/PhotoUpload'
 import { ThemeRow } from '../misc'
 
 const NOTIF_ICON: Record<AppNotification['type'], IconName> = {
@@ -100,8 +101,13 @@ export function DoctorProfile() {
     </>
   ))
   const out = <div className="st g8"><Button kind="sec" block onClick={() => setDlg('logout')}><Icon name="out" size="s" /> Chiqish</Button></div>
-  const head = <div className="rw g16"><Avatar ini={initials(me.full_name)} size="xl" /><div className="st g4"><b className="h2">{me.full_name}</b><span className="sm mu">{sub}</span></div></div>
-  const sections = <>{sec('Shaxsiy maʼlumotlar', info)}{sec('Parol', security)}{sec('Koʻrinish', <ThemeRow />)}</>
+  const photo = (
+    <PhotoUpload name={me.full_name} image={me.image}
+      onUpload={async (file, onProgress) => { useAuth.setState({ doctor: await api.doctor.uploadPhoto(file, onProgress) }) }}
+      onDelete={async () => { useAuth.setState({ doctor: await api.doctor.deletePhoto() }) }} />
+  )
+  const head = <div className="rw g16"><Avatar ini={initials(me.full_name)} src={me.image} size="xl" /><div className="st g4"><b className="h2">{me.full_name}</b><span className="sm mu">{sub}</span></div></div>
+  const sections = <>{sec('Profil rasmi', photo)}{sec('Shaxsiy maʼlumotlar', info)}{sec('Parol', security)}{sec('Koʻrinish', <ThemeRow />)}</>
   return (
     <Shell title="Profil">
       {dc === 'lp'

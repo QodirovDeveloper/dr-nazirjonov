@@ -327,7 +327,7 @@ export function Chat() {
   const stepText = ({ queue: '3/5 · Navbatda', chat: '3/5 · Shifokor bilan suhbat', ref: `4/5 · ${spec ? cap(spec.specialty) : 'Mutaxassis'} bilan suhbat`, done: '5/5 · Xulosa tayyor', clinic: '5/5 · Xulosa tayyor' } as Record<string, string>)[stage] ?? ''
   const infoDialog = info && (
     <Overlay title="Konsultatsiya" onClose={() => setInfo(false)}>
-      <div className="rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} size="lg" /><div><b className="h3">{name}</b><div className="sm mu">{d && specLabel(d.specialty)}</div></div></div>
+      <div className="rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} size="lg" /><div><b className="h3">{name}</b><div className="sm mu">{d && specLabel(d.specialty)}</div></div></div>
       <dl className="kv"><div><dt>Raqam</dt><dd className="num">{c.reg_number ?? '—'}</dd></div><div><dt>Holat</dt><dd><Chip k={chipOf(c)} /></dd></div><div><dt>Toʻlov</dt><dd className="tn">{som(c.price_tiyin)}</dd></div><div><dt>Fayllar</dt><dd>{(msgs ?? []).filter(m => m.kind === 'file').length} ta</dd></div></dl>
       <Button kind="sec" block onClick={() => nav(`/consultations/${c.id}`)}>Tafsilotlar</Button>
     </Overlay>
@@ -342,7 +342,7 @@ export function Chat() {
     )
     return (
       <Shell noTab back="/" end={!blocked} endKey={(msgs?.length ?? 0) + outbox.length}
-        title={<span className="rw g10"><Avatar ini={d ? initials(d.full_name) : 'DN'} size="sm" /><span>{name}<small>{sub}</small></span></span>}
+        title={<span className="rw g10"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} size="sm" /><span>{name}<small>{sub}</small></span></span>}
         right={<IconButton icon="info" label="Konsultatsiya maʼlumoti" onClick={() => setInfo(true)} />} foot={foot}>
         {strip}
         {blocked ?? thread}
@@ -355,7 +355,7 @@ export function Chat() {
       <div className="chB">
         {blocked ? <div className="gr">{blocked}</div> : (
           <div className="chcol">
-            <div className="chh rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} /><div className="gr"><b className="h3">{name}</b><div className="sm mu">{sub}</div></div><Chip k={chipOf(c)} /></div>
+            <div className="chh rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} /><div className="gr"><b className="h3">{name}</b><div className="sm mu">{sub}</div></div><Chip k={chipOf(c)} /></div>
             <div className="gr" ref={scroller} style={{ overflow: 'auto' }}>{thread}</div>
             {foot}
           </div>

@@ -36,6 +36,8 @@ export interface Doctor {
   specialty: Specialty
   is_chief: boolean
   is_active: boolean
+  /** Photo URL, null: no photo (the initials avatar shows instead). */
+  image: string | null
 }
 
 export interface Service {

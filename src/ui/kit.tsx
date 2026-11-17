@@ -1,7 +1,7 @@
 /* Design System components (markup and class names match the approved prototype). */
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { CHIP, type ChipKey, type JourneyNode } from '../lib/status'
-import { DW, MONTH_NAMES } from '../lib/format'
+import { DW, initials, MONTH_NAMES } from '../lib/format'
 import { m } from 'motion/react'
 import { reducedMotion, SPRING } from '../lib/motion'
 import { Icon, type IconName } from './Icon'
@@ -35,7 +35,19 @@ export function Chip({ k, children }: { k: ChipKey | 'neutral'; children?: React
   return <span className={k === 'neutral' ? 'chip' : `chip s-${k}`}>{children ?? (k === 'neutral' ? '' : CHIP[k])}</span>
 }
 export function Count({ n }: { n: number }) { return n > 0 ? <span className="cnt">{n}</span> : null }
-export function Avatar({ ini, size }: { ini: string; size?: 'sm' | 'lg' | 'xl' }) { return <span className={cx('av', size)} aria-hidden="true">{ini}</span> }
+/** A person's photo, or their initials when there is none or it fails to load. It fills its parent, which sets size and shape. */
+export function Face({ src, name }: { src?: string | null; name: string }) {
+  const [broken, setBroken] = useState<string | null>(null)
+  if (src && broken !== src) return <img className="face" src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} />
+  return <>{initials(name)}</>
+}
+
+/** Round avatar: the photo when `src` is given (initials stay as the fallback), otherwise the initials. */
+export function Avatar({ ini, size, src }: { ini: string; size?: 'sm' | 'lg' | 'xl'; src?: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null)
+  const photo = !!src && broken !== src
+  return <span className={cx('av', size)} aria-hidden="true">{photo ? <img className="face" src={src!} alt="" loading="lazy" decoding="async" onError={() => setBroken(src!)} /> : ini}</span>
+}
 
 export function Note({ tone, icon, children, className }: { tone?: 'info' | 'ok' | 'warn' | 'bad'; icon: IconName; children: ReactNode; className?: string }) {
   return <div className={cx('note', tone, className)} role={tone === 'bad' ? 'alert' : undefined}><Icon name={icon} size="s" /><span className="gr">{children}</span></div>

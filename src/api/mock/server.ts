@@ -18,7 +18,7 @@ export const TEST_LOGIN = { phone: '+998900004567', password: 'parol1234', reset
 export const TEST_ADMIN = { phone: '+998900000001', password: 'admin1234' }
 export const TEST_STAFF = { chief: { phone: '+998900001001', password: 'parol1234' }, specialist: { phone: '+998900001002', password: 'parol1234' } }
 
-const DOCTOR_SEED: (Doctor & { phone: string })[] = [
+const DOCTOR_SEED: (Omit<Doctor, 'image'> & { phone: string })[] = [
   { id: 'dn', full_name: 'Dr Nazirjonov', specialty: 'nevropatolog', is_chief: true, is_active: true, phone: '+998900001001', bio: 'Bosh shifokor. Har bir yangi murojaatni birinchi boʻlib koʻradi, kerak boʻlsa mutaxassisga yoʻnaltiradi.' },
   { id: 'rd', full_name: 'Rahimova Dilnoza', specialty: 'kardiolog', is_chief: false, is_active: true, phone: '+998900001002', bio: 'Yurak urishi, qon bosimi va yurak-qon tomir muammolari.' },
   { id: 'tb', full_name: 'Toshmatov Bekzod', specialty: 'endokrinolog', is_chief: false, is_active: true, phone: '+998900001003', bio: 'Qandli diabet va qalqonsimon bez kasalliklari.' },
@@ -36,7 +36,7 @@ interface AdminRow extends AdminMe { password: string }
 export const VISIT_TIMES = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30']
 
 interface PatientRow extends Omit<Patient, 'age'> { password: string }
-interface DoctorRow extends Doctor { phone: string; password: string; totp_enabled: boolean }
+interface DoctorRow extends Omit<Doctor, 'image'> { phone: string; password: string; totp_enabled: boolean; /** data: URL of the uploaded photo (mock only) */ image?: string | null }
 interface ConsultationRow {
   id: string; patient_id: string; kind: 'online' | 'clinic'; parent_id: string | null; service_id: string
   status: ConsultationStatus; outcome: Outcome | null; cancel_reason: Consultation['cancel_reason']
@@ -67,7 +67,7 @@ interface DB {
 
 const iso = (t: number) => new Date(t).toISOString()
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
-const pub = (d: DoctorRow | (Doctor & { phone?: string })): Doctor => ({ id: d.id, full_name: d.full_name, bio: d.bio, specialty: d.specialty, is_chief: d.is_chief, is_active: d.is_active })
+const pub = (d: DoctorRow | (Omit<Doctor, 'image'> & { image?: string | null; phone?: string })): Doctor => ({ id: d.id, full_name: d.full_name, bio: d.bio, specialty: d.specialty, is_chief: d.is_chief, is_active: d.is_active, image: d.image ?? null })
 
 /* ---------- seed: one patient's story plus the doctors' working day ---------- */
 function seed(): DB {
@@ -460,6 +460,8 @@ async function call<T>(fn: () => T, ms?: number): Promise<T> {
 
 /* ---------- endpoints ---------- */
 const PHONE_RE = /^\+998\d{9}$/
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const PHOTO_MAX = 5 * 1024 * 1024
 function checkLogin(phone: string, ok: boolean) {
   const now = Date.now()
   db.failed_logins = db.failed_logins.filter(f => now - f.at < 15 * MIN)
@@ -657,6 +659,16 @@ export const mock = {
     me: () => call(() => doctorMeOut(meDoctor()), 150),
     totpEnable: (code: string) => call(() => { if (!/^\d{6}$/.test(code)) fail(422, 'invalid_totp', '6 xonali kodni kiriting.'); const d = meDoctor(); d.totp_enabled = true; return doctorMeOut(d) }),
     totpDisable: () => call(() => { const d = meDoctor(); d.totp_enabled = false; return doctorMeOut(d) }),
+    /** POST /me/photo/ — mirrors the server: JPEG, PNG or WEBP up to 5 MB; the photo is kept as a data: URL. */
+    uploadPhoto: async (file: File, onProgress?: (pct: number) => void): Promise<DoctorMe> => {
+      if (!PHOTO_TYPES.includes(file.type)) fail(415, 'unsupported_media_type', 'Faqat JPEG, PNG yoki WEBP rasm yuklang.')
+      if (file.size > PHOTO_MAX) fail(413, 'file_too_large', 'Rasm 5 MB dan katta.')
+      const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file) })
+      for (const pct of [25, 60, 90]) { await delay(120); onProgress?.(pct) }
+      return call(() => { const d = meDoctor(); d.image = url; emit({ type: 'sync' }); onProgress?.(100); return doctorMeOut(d) }, 80)
+    },
+    /** DELETE /me/photo/ */
+    deletePhoto: () => call(() => { const d = meDoctor(); d.image = null; emit({ type: 'sync' }); return doctorMeOut(d) }),
     /** GET /doctor/queue/ — the chief: new paid consultations; a specialist: referrals; both: chats and the clinic schedule. */
     queue: () => call((): DoctorQueue => {
       const d = meDoctor()

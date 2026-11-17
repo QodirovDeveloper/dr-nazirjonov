@@ -12,7 +12,7 @@ import { specialtyOf } from '../lib/specialty'
 import { headline, journey, stageOf, type Stage } from '../lib/status'
 import { currentConsultation, useAuth, useData, visitOf } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Button, Count, DateTile, ErrorBlock, JourneyV, Skeleton } from '../ui/kit'
+import { Button, Count, DateTile, ErrorBlock, Face, JourneyV, Skeleton } from '../ui/kit'
 import { CancelDialog, useConsultations, useOnlineService } from './common'
 
 interface Cta { label: ReactNode; to: string }
@@ -125,7 +125,7 @@ export function Home() {
         {sorted.map(d => (
           <button key={d.id} type="button" className="dbig" onClick={() => nav(`/doctors/${d.id}`)} aria-label={`${d.full_name}, ${specialtyOf(d.specialty).label}`}>
             {d.is_chief && <span className="tag"><Icon name="shield" size="xs" /> Bosh shifokor</span>}
-            <span className="ini">{initials(d.full_name)}</span>
+            <span className="ini"><Face src={d.image} name={d.full_name} /></span>
             <span className="bar"><span className="gr" style={{ minWidth: 0 }}><b className="ell">{d.full_name}</b><small>{specialtyOf(d.specialty).label}</small></span><span className="rb"><Icon name="chat" size="s" /></span></span>
           </button>
         ))}
@@ -135,7 +135,7 @@ export function Home() {
 
   const featured = chief && (
     <button type="button" className="dwide" onClick={() => nav(`/doctors/${chief.id}`)}>
-      <span className="ph">{initials(chief.full_name)}</span>
+      <span className="ph"><Face src={chief.image} name={chief.full_name} /></span>
       <span className="gr st g6" style={{ justifyContent: 'center' }}>
         <b className="h3">{chief.full_name}</b>
         <span className="sm mu">{specialtyOf(chief.specialty).label} · bosh shifokor</span>

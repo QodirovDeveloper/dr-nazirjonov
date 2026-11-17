@@ -2,10 +2,11 @@
    Lists ask for up to 100 rows (the server maximum); the panel filters on the client. */
 import type { MockApi } from '../mock/server'
 import type { AdminDoctor, AdminDoctorInput, AdminPatient, AdminPayment, AdminService, AdminServicePatch, ReportSummary, ResetCode, Specialty } from '../types'
+import { assetUrl } from '../config'
 import { get, patch, post } from './client'
 import type { AdminMeOut, AdminPaymentOut, AdminServiceOut as ServiceOut, DoctorOut, PageAdminPaymentOut, PageDoctorOut, PagePatientOut, PageServiceOut, PatientOut, ResetCodeOut } from './schema'
 
-const doctorOf = (d: DoctorOut): AdminDoctor => ({ id: d.id, full_name: d.full_name, phone: d.phone, bio: d.bio ?? null, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: d.is_active, created_at: d.created_at })
+const doctorOf = (d: DoctorOut): AdminDoctor => ({ id: d.id, full_name: d.full_name, phone: d.phone, bio: d.bio ?? null, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: d.is_active, created_at: d.created_at, image: assetUrl(d.image) })
 const serviceOf = (s: ServiceOut): AdminService => ({ ...s, kind: s.kind === 'clinic' ? 'clinic' : 'online' })
 const patientOf = (p: PatientOut): AdminPatient => ({ ...p, gender: p.gender === 'female' ? 'female' : 'male' })
 const paymentOf = (p: AdminPaymentOut): AdminPayment => ({ ...p, status: p.status as AdminPayment['status'] })

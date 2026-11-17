@@ -57,7 +57,7 @@ function ReferDialog({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="st g6" role="radiogroup" aria-label="Mutaxassis">
         {!staff ? <Skeleton rows={2} /> : docs.map(d => (
           <button key={d.id} type="button" role="radio" aria-checked={to === d.id} aria-label={`${d.full_name}, ${specLabel(d.specialty)}`} className={`opt${to === d.id ? ' on' : ''}`} onClick={() => { setTo(d.id); setErr(null) }}>
-            <Radio on={to === d.id} /><Avatar ini={initials(d.full_name)} size="sm" />
+            <Radio on={to === d.id} /><Avatar ini={initials(d.full_name)} src={d.image} size="sm" />
             <span className="gr st g4"><b>{d.full_name}</b><span className="sm mu">{cap(d.specialty)}</span></span>
           </button>
         ))}

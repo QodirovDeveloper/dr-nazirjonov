@@ -193,7 +193,7 @@ export function AdminDoctors() {
         <div className="st g10">
           {list.map(d => (
             <div key={d.id} className={`card adm-row${d.is_active ? '' : ' off'}`}>
-              <Avatar ini={initials(d.full_name)} />
+              <Avatar ini={initials(d.full_name)} src={d.image} />
               <span className="gr st g4" style={{ minWidth: 0 }}>
                 <b className="ell">{d.full_name}</b>
                 <span className="sm mu">{specialtyOf(d.specialty).label} · <span className="tn">{fmtPhone(d.phone)}</span></span>

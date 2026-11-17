@@ -116,6 +116,8 @@ export interface DoctorBrief {
   id: string
   full_name: string
   specialty: string
+  /** Photo link (GET /doctors/{id}/photo/), null when there is no photo. Added 2026-11-17. */
+  image: string | null
 }
 export interface DoctorCreate {
   full_name: string
@@ -136,6 +138,8 @@ export interface DoctorMeOut {
   totp_enabled: boolean
   created_at: string
   specialty_label: string
+  /** Photo link (GET /doctors/{id}/photo/), null when there is no photo. Added 2026-11-17. */
+  image: string | null
 }
 export interface DoctorOut {
   id: string
@@ -147,6 +151,8 @@ export interface DoctorOut {
   is_active: boolean
   created_at: string
   specialty_label: string
+  /** Photo link (GET /doctors/{id}/photo/), null when there is no photo. Added 2026-11-17. */
+  image: string | null
 }
 export interface DoctorPublicOut {
   id: string
@@ -155,6 +161,8 @@ export interface DoctorPublicOut {
   specialty: Specialty
   is_chief: boolean
   specialty_label: string
+  /** Photo link (GET /doctors/{id}/photo/), null when there is no photo. Added 2026-11-17. */
+  image: string | null
 }
 export interface DoctorRecordOut {
   consultation_id: string
@@ -208,6 +216,8 @@ export interface MedicalDoctorBrief {
   full_name: string
   specialty: string
   specialty_label: string
+  /** Photo link (GET /doctors/{id}/photo/), null when there is no photo. Added 2026-11-17. */
+  image: string | null
 }
 export interface MessageCreate {
   client_msg_id: string

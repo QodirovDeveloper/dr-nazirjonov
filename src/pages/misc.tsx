@@ -9,7 +9,7 @@ import { specialtyOf } from '../lib/specialty'
 import { setTheme, useTheme } from '../lib/theme'
 import { currentConsultation, toast, useAuth, useData } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Field, MonthCalendar, Note, Skeleton, Switch, DateTile } from '../ui/kit'
+import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Face, Field, MonthCalendar, Note, Skeleton, Switch, DateTile } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { notifView, useConsultations, useOnlineService } from './common'
 
@@ -150,7 +150,7 @@ export function Doctors() {
     <div className={dc === 'lp' ? 'cols2' : 'st g10'}>
       {shown.map(d => (
         <button key={d.id} type="button" className="dcard" style={{ flex: 'none', width: '100%' }} onClick={() => nav(`/doctors/${d.id}`)}>
-          <span className="dph">{initials(d.full_name)}</span>
+          <span className="dph"><Face src={d.image} name={d.full_name} /></span>
           <span className="gr st g4">
             <b>{d.full_name}</b>
             <span className="sm mu">{specialtyOf(d.specialty).label}</span>
@@ -323,7 +323,7 @@ export function DoctorPage() {
           <h1 className="dd2-name">{d.full_name}</h1>
           {svc && <span className="dd2-price"><b className="tn">{som(svc.price_tiyin)}</b> / konsultatsiya</span>}
         </div>
-        <span className="dd2-ph" aria-hidden="true">{initials(d.full_name)}</span>
+        <span className="dd2-ph" aria-hidden="true"><Face src={d.image} name={d.full_name} /></span>
       </div>
       <div className="dd2-stats">
         <span><b>{d.is_chief ? 'Bosh' : 'Mutaxassis'}</b><small>{d.is_chief ? 'shifokor' : 'Lavozim'}</small></span>

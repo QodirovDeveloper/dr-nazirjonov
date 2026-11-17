@@ -7,7 +7,7 @@ import { initials } from '../lib/format'
 import { enterPage, SPRING } from '../lib/motion'
 import { useAuth, useData } from '../stores/app'
 import { Icon, Spike, type IconName } from '../ui/Icon'
-import { IconButton } from '../ui/kit'
+import { Face, IconButton } from '../ui/kit'
 
 type NavItem = [string, string, IconName]
 
@@ -56,7 +56,7 @@ function useWho() {
   if (role === 'doctor') {
     return {
       nav: doctorNav(dc, !!doctor?.is_chief), key: (p: string) => doctorKey(p, dc),
-      name: doctor?.full_name ?? '', ini: doctor ? initials(doctor.full_name) : '', sub: doctor ? doctorSub(doctor) : '',
+      name: doctor?.full_name ?? '', ini: doctor ? initials(doctor.full_name) : '', img: doctor?.image ?? null, sub: doctor ? doctorSub(doctor) : '',
       notifications: '/doctor/notifications' as string | null, profile: '/doctor/profile', login: '/staff/login',
     }
   }
@@ -119,7 +119,7 @@ function Header({ title, sub, back, right }: ShellOpts) {
   const r = right !== undefined ? right : (
     <>
       {who.notifications && <IconButton icon="bell" label="Bildirishnomalar" dot={unread > 0} onClick={() => nav(who.notifications!)} />}
-      <button type="button" className="av sm" onClick={() => nav(who.profile)} aria-label="Profil">{who.ini}</button>
+      <button type="button" className="av sm" onClick={() => nav(who.profile)} aria-label="Profil">{who.img ? <Face src={who.img} name={who.name} /> : who.ini}</button>
     </>
   )
   return (
@@ -177,7 +177,7 @@ function Rail() {
       <div className="bot">
         {who.notifications && <NavLink to={who.notifications} className={pathname.startsWith(who.notifications) ? 'on' : ''}><Pill on={pathname.startsWith(who.notifications)} group="rail-pill" /><Icon name="bell" />{unread > 0 && <i className="dot" />}<span>Xabarlar</span></NavLink>}
         <span className="dd" ref={menu}>
-          <button type="button" className="av sm" aria-label="Profil menyusi" aria-expanded={open} onClick={() => setOpen(o => !o)}>{who.ini}</button>
+          <button type="button" className="av sm" aria-label="Profil menyusi" aria-expanded={open} onClick={() => setOpen(o => !o)}>{who.img ? <Face src={who.img} name={who.name} /> : who.ini}</button>
           {open && (
             <div className="menu r" role="menu">
               <div style={{ padding: '10px 12px' }}><b>{who.name}</b><div className="xs mu2">{who.sub}</div></div>
