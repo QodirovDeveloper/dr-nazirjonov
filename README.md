@@ -23,7 +23,7 @@ npm run build    # tsc + vite build → dist/
 `.env.local` faylidagi `VITE_API_MODE` tanlaydi (namuna: `.env.example`):
 
 - **`mock`** — brauzer ichidagi soxta backend (`src/api/mock/server.ts`, maʼlumot localStorage’da). Hammasi toʻliq ishlaydi, toʻlov ham. Koʻrsatish (demo) uchun.
-- **`real`** — Python backend (`VITE_API_URL`, standart `http://169.58.64.85`), `/api/v1`. Klient: `src/api/http/` (axios, access token 15 daqiqa, refresh token aylanishi, 8 soniyalik soʻrov WebSocket oʻrniga).
+- **`real`** — Python backend (`VITE_API_URL`, standart `https://api.drnazirjonov.memortech.uz`), `/api/v1`. Klient: `src/api/http/` (axios, access token 15 daqiqa, refresh token aylanishi, 8 soniyalik soʻrov WebSocket oʻrniga).
 
 Sahifalar faqat `api` ni chaqiradi va qaysi rejim javob berayotganini bilmaydi.
 

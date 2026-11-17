@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "http://169.58.64.85/api/$1" },
+    { "source": "/api/(.*)", "destination": "https://api.drnazirjonov.memortech.uz/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
