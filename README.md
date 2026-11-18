@@ -54,7 +54,8 @@ npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.a
 
 - Kerak: Android SDK va **JDK 21**. Java 25 bilan Gradle 8.14 ishlamaydi. Bu kompyuterda JDK 21: `C:\Users\Intel\.jdks\jdk-21.0.13+9`. PowerShell'da: `$env:JAVA_HOME="$env:USERPROFILE\.jdks\jdk-21.0.13+9"; npm run apk`.
 - Ikonka va ochilish ekrani: logotip fayllari `assets/app-icon/` da (1024 px asosiy, Android uchun 48–192 px, Play Market uchun 512 px). Ularni almashtirib, `python scripts/make_app_icons.py` ni ishga tushiring.
-- Hozir ilova **mock** rejimida. Real server uchun avval domen va HTTPS kerak: telefonlar oddiy `http://` ga ulanmaydi.
+- Ilova **real serverga** ulangan (`https://api.drnazirjonov.memortech.uz`, `.env.mobile`). Web-saytdagi hisoblar ilovada ham ishlaydi. Serversiz demo APK kerak boʻlsa, `.env.mobile` da `VITE_API_MODE=mock` qiling.
+- Real rejimda toʻlov IKPU kiritilmaguncha ishlamaydi. Payme/Click'dan ilovaga qaytish hali yoʻq. Kirish tokeni hozircha ilovaning oddiy xotirasida (Keystore'ga oʻtkazish kerak).
 - iOS uchun Mac (yoki bulutli build) kerak.
 
 ## Real serverda hali yoʻq yoki kutilayotgan narsalar
