@@ -392,7 +392,13 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
     </div>
   )
   /* The field grows with the text up to about five lines, then scrolls. */
-  const grow = (el: HTMLTextAreaElement | null) => { if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px` }
+  const grow = (el: HTMLTextAreaElement | null) => {
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`
+    /* Scrolling only once the text is taller than the field; otherwise no scrollbar can show up. */
+    el.style.overflowY = el.scrollHeight > 132 ? 'auto' : 'hidden'
+  }
   const submit = () => { if (editing) { void saveEdit(); return } sendText(); requestAnimationFrame(() => grow(field.current)) }
   /* Enter sends on a keyboard; on touch screens Enter makes a new line and the send button sends. Shift+Enter: new line. */
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches

@@ -892,7 +892,8 @@
   /* Composer: attach · growing text field · mic (when empty) · send (always there, dimmed while empty). */
   form.comp{align-items:flex-end}
   .comp .in{align-items:flex-end}
-  .comp .in textarea{flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:16px;line-height:1.4;resize:none;padding:13px 0;max-height:132px;display:block}
+  .comp .in textarea{flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:16px;line-height:1.4;resize:none;padding:13px 0;max-height:132px;display:block;overflow-y:hidden;scrollbar-width:none}
+  .comp .in textarea::-webkit-scrollbar{display:none}
   .comp .in textarea::placeholder{color:var(--ink-3)}
   form.comp .snd{display:grid}
   form.comp .mic,form.comp .snd{width:48px;height:48px;flex:0 0 48px}
