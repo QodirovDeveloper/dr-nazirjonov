@@ -24,7 +24,7 @@ export function BackButton({ home }: { home: string }) {
     let alive = true
     import('@capacitor/app').then(({ App }) => {
       const handle = App.addListener('backButton', () => {
-        if (document.querySelector('.ovl, .menu, .editbar')) {
+        if (document.querySelector('.ovl, .menu, .editbar, .viewer')) {
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
           return
         }

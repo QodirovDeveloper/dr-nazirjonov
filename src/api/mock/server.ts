@@ -667,9 +667,12 @@ export const mock = {
     /** POST /files/ — JPEG, PNG, WEBP, PDF, AAC/M4A, Ogg/Opus; 25 MB. */
     /* Small files (voice notes, photos) are kept as data: URLs so they still open after a reload and in the other tab;
        a blob: link only lives as long as the page that made it. */
-    upload: async (file: File) => {
+    upload: async (file: File, consultationId: string, onProgress?: (pct: number | null) => void) => {
       const url = file.size <= 1_500_000 ? await new Promise<string>(res => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => res(URL.createObjectURL(file)); r.readAsDataURL(file) }) : URL.createObjectURL(file)
+      for (const pct of [20, 55, 85, 100]) { await delay(90); onProgress?.(pct) }
       return call((): FileMeta => {
+        if (!consultationId) fail(422, 'validation_error', 'consultation_id kerak.')
+        access(consultationId)
         const type = file.type.split(';')[0]
         const ok = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'audio/aac', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/webm'].includes(type)
         if (!ok) fail(415, 'file_type', 'Bu turdagi fayl qabul qilinmaydi: rasm yoki PDF yuboring.')
@@ -677,6 +680,8 @@ export const mock = {
         return { id: 'f-' + uid(), name: file.name, mime: type, size: file.size, url }
       }, 600)
     },
+    /** GET /files/{id}/ — mock files carry their own data:/blob: url; one without it is gone (a blob: link dies with its page). */
+    download: (id: string, _onProgress?: (pct: number | null) => void): Promise<Blob> => call((): Blob => fail(404, 'not_found', `Fayl topilmadi (${id}).`), 120),
   },
   records: {
     /** GET /patients/{id}/history/ — only signed records reach the patient. */

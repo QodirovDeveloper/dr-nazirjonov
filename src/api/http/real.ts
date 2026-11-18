@@ -6,7 +6,7 @@ import type {
   AppNotification, Consultation, ConsultationStatus, Doctor, DoctorCase, DoctorMe, DoctorQueue, FileMeta, MedicalRecord, Message, NotificationType, Outcome,
   Patient, Payment, PaymentProvider, RecordDraft, RecordVersion, RegisterInput, RegistryEntry, RegistryFilter, Service, ServerEvent, Session, Specialty,
 } from '../types'
-import { ApiError, del, get, getTokens, http, patch, post, put } from './client'
+import { ApiError, del, get, getTokens, http, patch, post, put, transfer } from './client'
 import { adminSide } from './admin'
 import { login, logout, register, resetPassword, sessionType } from './auth'
 import type {
@@ -59,7 +59,8 @@ function consultationOf(c: ConsultationDetailOut): Consultation {
     record_id: status === 'completed' && c.kind !== 'clinic' ? c.id : null,
   }
 }
-const fileOf = (f: FileBrief | FileOut): FileMeta => ({ id: f.id, name: f.original_name ?? 'fayl', mime: f.mime, size: f.size, url: blobUrls.get(f.id) })
+/* No url: the bytes are behind the Bearer token, so lib/files.ts loads them on its own (never inside a message list). */
+const fileOf = (f: FileBrief | FileOut): FileMeta => ({ id: f.id, name: f.original_name ?? 'fayl', mime: f.mime, size: f.size })
 function versionOf(v: RecordVersionOut): RecordVersion {
   return {
     version: v.version, complaints: v.complaints ?? '', anamnesis: v.anamnesis ?? '', diagnosis_code: v.diagnosis_code ?? '', diagnosis_text: v.diagnosis_text,
@@ -72,13 +73,6 @@ function recordOf(cid: string, signed: string, current: number, v: RecordVersion
   return { id: cid, consultation_id: cid, reg_number: '', signed_at: signed, current_version: current, versions: [versionOf(v)] }
 }
 
-/* Files are behind the Bearer token: fetch once and keep an object URL. */
-const blobUrls = new Map<string, string>()
-async function loadBlobs(msgs: MessageOut[]) {
-  await Promise.all(msgs.filter(m => m.file && !blobUrls.has(m.file.id)).map(async m => {
-    try { const r = await http.get<Blob>(`/files/${m.file!.id}/`, { responseType: 'blob' }); blobUrls.set(m.file!.id, URL.createObjectURL(r.data)) } catch { /* the bubble shows the name */ }
-  }))
-}
 function messageOf(m: MessageOut, cid: string, doctorName: string | undefined): Message {
   return {
     id: m.id, consultation_id: cid, seq: m.seq, sender_type: m.sender_type === 'patient' ? 'patient' : 'doctor', sender_id: m.sender_id,
@@ -153,9 +147,9 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
     },
   },
   messages: {
+    /* The list comes back at once; the files in it load separately (lib/files.ts), so one big PDF never holds up new messages. */
     list: async (cid, after_seq = 0) => {
       const r = await get<MessageListOut>(`/consultations/${cid}/messages/`, { after_seq, limit: 200 })
-      await loadBlobs(r.items)
       return r.items.map(m => messageOf(m, cid, undefined))
     },
     send: async (cid, input) => messageOf(await post<MessageOut>(`/consultations/${cid}/messages/`, { client_msg_id: input.client_msg_id, kind: input.kind, body: input.body ?? null, file_id: input.file?.id ?? null }), cid, undefined),
@@ -165,12 +159,14 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
     remove: async (cid, mid) => { await del(`/consultations/${cid}/messages/${mid}/`); return { ok: true } },
   },
   files: {
-    upload: async (file: File) => {
-      const fd = new FormData(); fd.append('file', file)
-      const f = (await http.post<FileOut>('/files/', fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data
-      blobUrls.set(f.id, URL.createObjectURL(file))
-      return fileOf(f)
+    /** POST /files/ (multipart): the server requires both `consultation_id` and `file`, otherwise 422.
+     *  No time limit, progress 0–100; a stalled upload fails as a network error and the message offers "Qayta yuborish". */
+    upload: async (file: File, consultationId: string, onProgress?: (pct: number | null) => void) => {
+      const fd = new FormData(); fd.append('consultation_id', consultationId); fd.append('file', file)
+      return fileOf(await transfer<FileOut>({ method: 'post', url: '/files/', data: fd, headers: { 'Content-Type': 'multipart/form-data' } }, onProgress))
     },
+    /** GET /files/{id}/ — the bytes, for an object URL (lib/files.ts: queue, retries, cache). */
+    download: (id: string, onProgress?: (pct: number | null) => void) => transfer<Blob>({ method: 'get', url: `/files/${id}/`, responseType: 'blob' }, onProgress),
   },
   records: {
     history: async () => {

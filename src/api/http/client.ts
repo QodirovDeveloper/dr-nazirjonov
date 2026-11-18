@@ -1,6 +1,6 @@
 /* One axios client for the real backend: Bearer access token (15 min), refresh token rotation on 401,
    and every failure turned into ApiError { status, code, detail } — the server's own error shape. */
-import axios, { AxiosError, type AxiosRequestConfig } from 'axios'
+import axios, { AxiosError, type AxiosProgressEvent, type AxiosRequestConfig } from 'axios'
 import { API_BASE } from '../config'
 import { loginStore } from '../../lib/platform'
 import type { ErrorOut, TokenPairOut } from './schema'
@@ -61,6 +61,22 @@ function toApiError(e: AxiosError<ErrorOut>): ApiError {
   const body = r.data
   if (body && typeof body.code === 'string') return new ApiError(r.status, body.code, body.detail)
   return new ApiError(r.status, `http_${r.status}`, 'Server javob bermadi. Birozdan keyin qayta urinib koʻring.')
+}
+
+/* File transfers (chat photos, PDFs, voice) have no fixed time limit: a big PDF on a slow mobile line can take minutes.
+   Instead the request is dropped when no bytes have moved for STALL_MS (the caller then retries), and the progress is reported. */
+const STALL_MS = 30_000
+/** Upload or download with progress (0–100, or null while the size is unknown). Fails like `http` (ApiError) on a stall. */
+export async function transfer<T>(cfg: AxiosRequestConfig, onProgress?: (pct: number | null) => void): Promise<T> {
+  const ctl = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), STALL_MS) }
+  const tick = (e: AxiosProgressEvent) => { arm(); onProgress?.(e.total ? Math.min(100, Math.round((e.loaded / e.total) * 100)) : null) }
+  arm()
+  try {
+    const r = await http.request<T>({ ...cfg, timeout: 0, signal: ctl.signal, onUploadProgress: cfg.data ? tick : undefined, onDownloadProgress: tick })
+    return r.data
+  } finally { clearTimeout(timer) }
 }
 
 /** GET/POST helpers that return the body. */

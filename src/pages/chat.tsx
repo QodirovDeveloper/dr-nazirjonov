@@ -4,7 +4,7 @@ import { m as motion } from 'motion/react'
 import { specLabel, specialtyOf } from '../lib/specialty'
 import { useNavigate, useParams } from 'react-router'
 import { api, errorText } from '../api'
-import { AMEND_WINDOW_MS, type MedicalRecord, type Message } from '../api/types'
+import { AMEND_WINDOW_MS, type FileMeta, type MedicalRecord, type Message } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { bytes, date, dayLabel, duration, initials, shortDate, som, time } from '../lib/format'
@@ -16,36 +16,70 @@ import { Icon } from '../ui/Icon'
 import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, Wave } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { useConsultations } from './common'
+import { FileBody, Ring, useObjectUrl } from './chatFiles'
+import { loadFile, useFile } from '../lib/files'
 
 /* Bubble, Composer, Voice and RecordCard are shared by the patient chat and the doctor panel. */
 
 /* ---------- voice playback ---------- */
-export function Voice({ url, seconds, out, seed }: { url?: string; seconds: number; out: boolean; seed: number }) {
+/** url: a ready link (the recording before sending); file: a sent voice note, loaded through lib/files (with retries);
+ *  local: the recording while it is being sent. */
+export function Voice({ url: given, file, local, seconds: known, out, seed }: { url?: string; file?: FileMeta | null; local?: File; seconds: number; out: boolean; seed: number }) {
   const audio = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [waiting, setWaiting] = useState(false)
   const [pos, setPos] = useState(0)
+  const saved = file?.id ? file : null
+  /* voice notes are small: they load as soon as the bubble shows, so a tap plays at once */
+  const st = useFile(saved, true)
+  const localUrl = useObjectUrl(local)
+  const url = given ?? localUrl ?? (st.s === 'ready' ? st.url : undefined)
+  /* The server does not keep the length: read it from the file once it is here (WebM may say Infinity — then keep 0:00). */
+  const [probed, setProbed] = useState(0)
+  useEffect(() => {
+    if (known || !url) return
+    const a = new Audio(); a.preload = 'metadata'
+    a.onloadedmetadata = () => { if (Number.isFinite(a.duration) && a.duration > 0) setProbed(Math.round(a.duration)) }
+    a.src = url
+    return () => { a.onloadedmetadata = null; a.src = '' }
+  }, [known, url])
+  const seconds = known || probed
   const bars = 26
   /* Browser recordings (WebM) often report duration = Infinity: the known length drives the progress instead. */
   const total = (a: HTMLAudioElement) => (Number.isFinite(a.duration) && a.duration > 0 ? a.duration : seconds || 1)
-  const toggle = () => {
-    if (!url) { toast('Namuna xabar: ovoz fayli yoʻq', 'info'); return }
-    if (!audio.current || audio.current.dataset.src !== url) {
+  const play = (src: string) => {
+    if (!audio.current || audio.current.dataset.src !== src) {
       audio.current?.pause()
-      const a = new Audio(); a.preload = 'auto'; a.src = url; a.dataset.src = url; audio.current = a
+      const a = new Audio(); a.preload = 'auto'; a.src = src; a.dataset.src = src; audio.current = a
       a.ontimeupdate = () => setPos(Math.min(1, a.currentTime / total(a)))
       a.onended = () => { setPlaying(false); setPos(0) }
       a.onerror = () => { setPlaying(false); toast('Ovozni ijro etib boʻlmadi', 'bad') }
     }
     const a = audio.current
-    if (playing) { a.pause(); setPlaying(false); return }
     if (a.ended) a.currentTime = 0
     a.play().then(() => setPlaying(true), () => { setPlaying(false); toast('Ovozni ijro etib boʻlmadi', 'bad') })
   }
+  const toggle = () => {
+    if (playing && audio.current) { audio.current.pause(); setPlaying(false); return }
+    if (url) { play(url); return }
+    if (!saved) { toast('Namuna xabar: ovoz fayli yoʻq', 'info'); return }
+    if (st.s === 'error' && st.gone) { toast('Ovoz fayli topilmadi', 'bad'); return }
+    /* not here yet (or failed): load it first, then play — like tapping a voice note in a messaging app */
+    setWaiting(true)
+    void loadFile(saved, { urgent: true }).then(u => {
+      setWaiting(false)
+      if (u) play(u)
+      else toast('Ovozni yuklab boʻlmadi. Internetni tekshirib, qayta bosing.', 'bad')
+    })
+  }
   useEffect(() => () => audio.current?.pause(), [])
   const played = playing || pos > 0 ? Math.round(pos * bars) : out ? bars : 10
+  const busy = waiting || (!url && st.s === 'loading')
   return (
     <div className="voice">
-      <button type="button" className="pl" onClick={toggle} aria-label={playing ? 'Toʻxtatish' : 'Tinglash'}><Icon name={playing ? 'stop' : 'play'} /></button>
+      <button type="button" className="pl" onClick={toggle} aria-label={busy ? 'Yuklanmoqda' : playing ? 'Toʻxtatish' : st.s === 'error' && !url ? 'Qayta yuklash' : 'Tinglash'}>
+        {busy ? <Ring pct={st.s === 'loading' ? st.pct : null} size={24} /> : <Icon name={playing ? 'stop' : st.s === 'error' && !url ? (st.gone ? 'alert' : 'refresh') : 'play'} />}
+      </button>
       <Wave bars={bars} played={played} seed={seed} />
       <span className="xs tn">{duration(seconds)}</span>
     </div>
@@ -124,29 +158,25 @@ export function Bubble({ m, pending, out, read, who, record, onRetry, amend, cid
   const file = pending ? pending.file : m!.file
   const body = pending ? pending.body : m!.body
   const fail = pending?.state === 'failed'
+  const sending = !!pending && !fail
   let inner
   if (kind === 'text') inner = <p>{body}</p>
-  else if (kind === 'voice') inner = <Voice url={file?.url ?? (pending?.local ? URL.createObjectURL(pending.local) : undefined)} seconds={file?.duration_s ?? 0} out={out} seed={(m?.seq ?? 7) % 9} />
-  else {
-    const name = file?.name ?? pending?.local?.name ?? 'fayl'
-    const tag = /pdf/.test(file?.mime ?? pending?.local?.type ?? '') ? 'PDF' : /audio/.test(file?.mime ?? pending?.local?.type ?? '') ? 'AUDIO' : 'JPG'
-    inner = (
-      <a className="fmsg" href={file?.url} target="_blank" rel="noopener" onClick={e => { if (!file?.url) { e.preventDefault(); toast('Namuna fayl: ochib boʻlmaydi', 'info') } }} style={{ color: 'inherit', textDecoration: 'none' }}>
-        <span className="fic">{tag}</span><span className="gr"><b>{name}</b><small>{bytes(file?.size ?? pending?.local?.size ?? 0)}</small></span>
-      </a>
-    )
-  }
+  else if (kind === 'voice') inner = <Voice file={file} local={pending?.local} seconds={file?.duration_s ?? 0} out={out} seed={(m?.seq ?? 7) % 9} />
+  else inner = <FileBody file={file} local={pending?.local} sending={sending} progress={pending?.progress} />
+  /* a photo fills its bubble edge to edge, like messaging apps */
+  const media = kind === 'file' && /^image\//.test(file?.mime || pending?.local?.type || '')
   const at = pending ? pending.created_at : m!.created_at
   /* Only new messages pop in: my own while sending, and the other side's that arrived in the last 15 seconds.
      Opening a chat shows its history still. */
   const fresh = (!!pending && !fail) || (!out && Date.now() - Date.parse(at) < 15_000)
-  const tick = pending ? (fail ? (pending.reason === 'offline' ? 'Internet yoʻq · yuborilmadi' : 'yuborilmadi') : <><Icon name="clock" size="xs" />yuborilmoqda</>)
+  const upload = pending?.progress != null && pending.progress < 100 ? ` ${pending.progress}%` : ''
+  const tick = pending ? (fail ? (pending.reason === 'offline' ? 'Internet yoʻq · yuborilmadi' : 'yuborilmadi') : <><Icon name="clock" size="xs" />yuborilmoqda{upload}</>)
     : out ? (read
       ? <span className="tk seen" title="Oʻqildi" aria-label="Oʻqildi"><Icon name="checks" /></span>
       : <span className="tk" title="Yetkazildi, hali oʻqilmagan" aria-label="Yetkazildi"><Icon name="check" /></span>) : null
   return (
     <div className={`bubw ${out ? 'out' : 'in'}`}>
-      <motion.div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}${hasMenu ? ' can' : ''}${menu || editing ? ' sel' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
+      <motion.div className={`bub ${out ? 'out' : 'in'}${media ? ' media' : ''}${fail ? ' fail' : ''}${hasMenu ? ' can' : ''}${menu || editing ? ' sel' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
         initial={fresh ? { opacity: 0, y: 14, scale: 0.96 } : false} animate={{ opacity: 1, y: 0, scale: 1 }} transition={POP_SPRING}
         {...hold} aria-haspopup={hasMenu ? 'menu' : undefined}
         tabIndex={hasMenu ? 0 : undefined} onKeyDown={hasMenu ? (e => { if (e.key === 'Enter' || e.key === 'ContextMenu') { e.preventDefault(); open() } }) : undefined}>
@@ -247,7 +277,9 @@ function CameraDialog({ onClose, onShot, onFallback }: { onClose: () => void; on
 }
 
 /* ---------- composer: text, file, voice ---------- */
-const VOICE_TYPES = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus']
+/* The server takes AAC/M4A and Ogg/Opus only (it checks the bytes): MP4/AAC first (Chrome, Safari), then Ogg (Firefox).
+   WebM is the last resort and the server refuses it. */
+const VOICE_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/aac', 'audio/webm;codecs=opus']
 /** Follows the browser's online / offline state. */
 export function useOnline() {
   const [on, setOn] = useState(isOnline)
@@ -274,6 +306,7 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
   const [live, setLive] = useState<MediaStream | null>(null)
   const [attach, setAttach] = useState(false)
   const [picked, setPicked] = useState<File | null>(null)
+  const pickedUrl = useObjectUrl(picked?.type.startsWith('image') ? picked : null)
   const rec = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
@@ -337,7 +370,7 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
   useEffect(() => () => { clearInterval(timer.current); if (rec.current?.state === 'recording') rec.current.stop() }, [])
   const sendVoice = () => {
     if (!clip) return
-    const ext = clip.blob.type.includes('ogg') ? 'ogg' : clip.blob.type.includes('mp4') ? 'm4a' : 'webm'
+    const ext = clip.blob.type.includes('ogg') ? 'ogg' : clip.blob.type.includes('mp4') ? 'm4a' : clip.blob.type.includes('aac') ? 'aac' : 'webm'
     const file = new File([clip.blob], `ovoz.${ext}`, { type: clip.blob.type.split(';')[0] })
     send(cid, { kind: 'voice', local: file, file: { id: '', name: file.name, mime: file.type, size: file.size, duration_s: clip.secs } })
     setClip(null); setMode('idle')
@@ -366,7 +399,7 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
         <Overlay title="Yuborishdan oldin tekshiring" onClose={() => setPicked(null)}
           foot={<><Button kind="sec" onClick={() => setPicked(null)}>Bekor qilish</Button><Button onClick={() => { send(cid, { kind: picked.type.startsWith('audio') ? 'voice' : 'file', local: picked }); setPicked(null) }}>Yuborish</Button></>}>
           <div className="fprev">
-            {picked.type.startsWith('image') ? <img src={URL.createObjectURL(picked)} alt="" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 10 }} /> : <span className="fpimg"><Icon name={picked.type.includes('pdf') ? 'file' : 'mic'} size="xl" /></span>}
+            {picked.type.startsWith('image') ? <img src={pickedUrl} alt="" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 10, background: 'var(--surface-2)' }} /> : <span className="fpimg"><Icon name={picked.type.includes('pdf') ? 'file' : 'mic'} size="xl" /></span>}
             <div className="st g4"><b style={{ wordBreak: 'break-all' }}>{picked.name}</b><span className="sm mu tn">{bytes(picked.size)}</span></div>
           </div>
           {picked.size > 25 * 1024 * 1024 && <Note tone="bad" icon="alert">Fayl 25 MB dan katta. Kichikroq fayl tanlang.</Note>}

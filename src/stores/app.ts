@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { api, errorCode, errorText, onServerEvent, onSessionExpired } from '../api'
 import type { AdminMe, AppNotification, Consultation, DoctorMe, FileMeta, Message, Patient, RegisterInput } from '../api/types'
+import { clearFiles, rememberLocal } from '../lib/files'
 
 /* ---------- session: a patient, a doctor or the clinic admin ---------- */
 export type Role = 'patient' | 'doctor' | 'admin'
@@ -59,6 +60,7 @@ export const useAuth = create<AuthState>((set) => ({
   logout: async () => {
     await api.auth.logout()
     useData.getState().clear()
+    clearFiles()
     signOutHooks.forEach(fn => fn())
     set(GUEST)
   },
@@ -66,7 +68,7 @@ export const useAuth = create<AuthState>((set) => ({
   setDoctor: (doctor) => set({ doctor }),
 }))
 
-onSessionExpired(() => { useData.getState().clear(); signOutHooks.forEach(fn => fn()); useAuth.setState(GUEST) })
+onSessionExpired(() => { useData.getState().clear(); clearFiles(); signOutHooks.forEach(fn => fn()); useAuth.setState(GUEST) })
 
 /* ---------- toast ---------- */
 /** ok: done (tick); bad: something failed (alert); info: a neutral note. */
@@ -88,6 +90,8 @@ export interface Pending {
   file?: FileMeta
   local?: File
   state: 'sending' | 'failed'
+  /** Upload progress of a file or voice note, 0–100 (null: the size is not known yet). */
+  progress?: number | null
   /** Why it failed: no internet (never sent; the user retries when online) or the server said no. */
   reason?: 'offline' | 'error'
   created_at: string
@@ -137,18 +141,14 @@ export const useData = create<DataState>((set, get) => ({
     catch (e) { set({ notificationsError: errorText(e) }) }
   },
   loadUnread: async () => { try { set({ unread: await api.notifications.unreadCount() }) } catch { /* keep the last count */ } },
+  /* One read per chat at a time: a WebSocket event, the poll and a send landing together make one extra read, not three. */
   loadMessages: async (cid) => {
-    try {
-      const have = get().messages[cid] ?? []
-      /* Re-read the last few as well: an edit or delete (allowed for 1 minute) changes a message without a new seq. */
-      const after = have.length ? Math.max(0, have[have.length - 1].seq - 20) : 0
-      const fresh = await api.messages.list(cid, after)
-      const bySeq = new Map((get().messages[cid] ?? []).map(m => [m.seq, m]))
-      for (const m of fresh) bySeq.set(m.seq, m)
-      const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
-      const outbox = (get().outbox[cid] ?? []).filter(p => !merged.some(m => m.client_msg_id === p.client_msg_id))
-      set(s => ({ messages: { ...s.messages, [cid]: merged }, outbox: { ...s.outbox, [cid]: outbox }, messagesError: { ...s.messagesError, [cid]: null } }))
-    } catch (e) { set(s => ({ messagesError: { ...s.messagesError, [cid]: errorText(e) } })) }
+    const busy = msgLoads.get(cid)
+    if (busy) { busy.again = true; return busy.done }
+    const slot = { again: false, done: Promise.resolve() }
+    msgLoads.set(cid, slot)
+    slot.done = (async () => { try { do { slot.again = false; await readMessages(cid) } while (slot.again) } finally { msgLoads.delete(cid) } })()
+    return slot.done
   },
   send: async (cid, p) => {
     const offline = !isOnline()
@@ -181,16 +181,65 @@ export const useData = create<DataState>((set, get) => ({
   clear: () => set({ consultations: null, notifications: null, unread: 0, messages: {}, outbox: {}, messagesError: {} }),
 }))
 
+const msgLoads = new Map<string, { again: boolean; done: Promise<void> }>()
+async function readMessages(cid: string) {
+  const get = useData.getState, set = useData.setState
+  try {
+    const have = get().messages[cid] ?? []
+    /* Re-read the last few as well: an edit or delete (allowed for 1 minute) changes a message without a new seq. */
+    const after = have.length ? Math.max(0, have[have.length - 1].seq - 20) : 0
+    const fresh = await api.messages.list(cid, after)
+    const bySeq = new Map((get().messages[cid] ?? []).map(m => [m.seq, m]))
+    for (const m of fresh) {
+      /* the server does not keep a voice note's length: use the one this device recorded */
+      const secs = m.file && !m.file.duration_s ? voiceLength(m.file.id) : undefined
+      bySeq.set(m.seq, secs && m.file ? { ...m, file: { ...m.file, duration_s: secs } } : m)
+    }
+    const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+    /* nothing changed: keep the same array, so the thread does not re-render on every poll */
+    const same = merged.length === have.length && merged.every((m, i) => sameMessage(m, have[i]))
+    const outbox = (get().outbox[cid] ?? []).filter(p => !merged.some(m => m.client_msg_id === p.client_msg_id))
+    const outboxSame = outbox.length === (get().outbox[cid] ?? []).length
+    if (same && outboxSame && get().messagesError[cid] == null) return
+    set(s => ({ messages: same ? s.messages : { ...s.messages, [cid]: merged }, outbox: outboxSame ? s.outbox : { ...s.outbox, [cid]: outbox }, messagesError: { ...s.messagesError, [cid]: null } }))
+  } catch (e) { set(s => ({ messagesError: { ...s.messagesError, [cid]: errorText(e) } })) }
+}
+const sameMessage = (a: Message, b: Message | undefined) => !!b && a.id === b.id && a.seq === b.seq && a.body === b.body && a.edited_at === b.edited_at
+  && a.deleted_at === b.deleted_at && (a.file?.id ?? null) === (b.file?.id ?? null) && a.file?.duration_s === b.file?.duration_s && a.sender_name === b.sender_name
+
+/* Voice note lengths this device recorded (file id → seconds); the server does not store them. */
+const VOICE_KEY = 'drn-voice-len'
+let voiceLens: Record<string, number> | null = null
+function voiceLength(id: string): number | undefined {
+  try { voiceLens ??= JSON.parse(localStorage.getItem(VOICE_KEY) ?? '{}') } catch { voiceLens = {} }
+  return voiceLens?.[id]
+}
+function rememberVoiceLength(id: string, secs: number) {
+  voiceLength(id)
+  voiceLens = { ...voiceLens, [id]: secs }
+  /* keep the newest 300 */
+  const keys = Object.keys(voiceLens)
+  if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete voiceLens[k]
+  try { localStorage.setItem(VOICE_KEY, JSON.stringify(voiceLens)) } catch { /* private mode */ }
+}
+
 /** Upload first (files and voice), then post with the same client_msg_id so a retry never duplicates. */
 async function deliver(cid: string, item: Pending) {
   const st = useData.getState()
+  const patch = (fn: (p: Pending) => Pending) => useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? fn(p) : p) } }))
   try {
     /* a voice note arrives with a draft description (name, length) but no server id: it still has to be uploaded */
     let file = item.file?.id ? item.file : undefined
     if (!file && item.local) {
-      file = await api.files.upload(item.local)
-      if (item.kind === 'voice' && item.file?.duration_s) file.duration_s = item.file.duration_s
-      useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? { ...p, file } : p) } }))
+      const local = item.local
+      patch(p => ({ ...p, progress: 0 }))
+      let last = 0
+      file = await api.files.upload(local, cid, pct => { if (pct != null && pct !== last) { last = pct; patch(p => ({ ...p, progress: pct })) } })
+      if (item.kind === 'voice' && item.file?.duration_s) { file.duration_s = item.file.duration_s; rememberVoiceLength(file.id, item.file.duration_s) }
+      /* the sender has the bytes already: the bubble shows them at once and never downloads them back */
+      if (!file.url) rememberLocal(file.id, local)
+      const uploaded = file
+      patch(p => ({ ...p, file: uploaded, progress: 100 }))
     }
     await api.messages.send(cid, { client_msg_id: item.client_msg_id, kind: item.kind, body: item.body, file })
     await st.loadMessages(cid)

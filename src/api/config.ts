@@ -1,7 +1,8 @@
 /* Where the data comes from. Set in .env.local (see .env.example); mock and real data never mix. */
 export type ApiMode = 'mock' | 'real'
 export const API_MODE: ApiMode = import.meta.env.VITE_API_MODE === 'real' ? 'real' : 'mock'
-/** Empty = same origin: on Vercel /api/* is proxied to the server (vercel.json), so the HTTPS page never calls plain HTTP. */
+/** The API host (https://api.drnazirjonov.memortech.uz in .env.production and .env.mobile). Empty = same origin,
+ *  through the /api proxy in vercel.json — kept only as a fallback: it is about 25 times slower for files. */
 export const API_ORIGIN = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 export const API_BASE = `${API_ORIGIN}/api/v1`
 /** WebSocket base (…/api/v1). VITE_WS_URL wins (needed on Vercel: its /api proxy cannot carry WebSockets); else the API origin as ws(s). */
