@@ -9,6 +9,7 @@ import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { bytes, date, dayLabel, duration, initials, shortDate, som, time } from '../lib/format'
 import { POP_SPRING } from '../lib/motion'
+import { useStickToBottom } from '../lib/stickBottom'
 import { cap, chipOf, journey, stageOf } from '../lib/status'
 import { isOnline, toast, useData, visitOf, type Pending } from '../stores/app'
 import { Icon } from '../ui/Icon'
@@ -456,7 +457,11 @@ export function Chat() {
   useEffect(() => {
     if (c && last > c.patient_read_seq && document.visibilityState === 'visible') api.consultations.markRead(id, last).then(() => useData.getState().loadConsultations())
   }, [id, last, c])
-  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }, [msgs?.length, outbox.length, dc])
+  /* Changes whenever the bottom of the thread changes: a message sent, delivered, edited or deleted. */
+  const lastMsg = msgs?.length ? msgs[msgs.length - 1] : null
+  const endKey = `${msgs?.length ?? 0}:${outbox.length}:${lastMsg?.seq ?? 0}:${lastMsg?.edited_at ?? ''}:${lastMsg?.deleted_at ?? ''}`
+  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }, [endKey, dc])
+  useStickToBottom(scroller, dc !== 'ph', endKey)
 
   const visit = visitOf(list, c)
   const nodes = useMemo(() => journey(c, visit, c?.unread_count ?? 0), [c, visit])
@@ -524,7 +529,7 @@ export function Chat() {
       </button>
     )
     return (
-      <Shell noTab back="/" end={!blocked} endKey={(msgs?.length ?? 0) + outbox.length}
+      <Shell noTab back="/" end={!blocked} endKey={endKey}
         title={<span className="rw g10"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} size="sm" /><span>{name}<small>{sub}</small></span></span>}
         right={<IconButton icon="info" label="Konsultatsiya maʼlumoti" onClick={() => setInfo(true)} />} foot={foot}>
         {strip}

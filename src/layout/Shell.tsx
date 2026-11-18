@@ -5,6 +5,7 @@ import { doctorSub } from '../lib/doctor'
 import { useDevice, type DeviceClass } from '../lib/device'
 import { initials } from '../lib/format'
 import { enterPage, SPRING } from '../lib/motion'
+import { useStickToBottom } from '../lib/stickBottom'
 import { useAuth, useData } from '../stores/app'
 import { Icon, Spike, type IconName } from '../ui/Icon'
 import { Face, IconButton } from '../ui/kit'
@@ -91,6 +92,7 @@ export function Shell({ children, ...o }: ShellOpts & { children: ReactNode }) {
   useLayoutEffect(() => { enterPage(main.current, pathname, tab) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!o.end) main.current?.scrollTo(0, 0) }, [pathname, o.end])
   useLayoutEffect(() => { if (o.end && main.current) main.current.scrollTop = main.current.scrollHeight }, [o.end, o.endKey])
+  useStickToBottom(main, !!o.end, o.endKey)
   if (dc === 'ph') {
     const tab = !o.noTab
     return (

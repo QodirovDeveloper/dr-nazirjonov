@@ -10,6 +10,7 @@ import {
 import { useDevice } from '../../lib/device'
 import { initials, isToday, minutes, phone as fmtPhone, time } from '../../lib/format'
 import { ROW_SPRING } from '../../lib/motion'
+import { useStickToBottom } from '../../lib/stickBottom'
 import { cap } from '../../lib/status'
 import { useAuth, useData } from '../../stores/app'
 import { findCase, useDoctor, useDoctorUi, type WorkTab } from '../../stores/doctor'
@@ -158,6 +159,7 @@ function Panel({ cs }: { cs: DoctorCase | null }) {
   const count = useData(s => (cs ? (s.messages[cs.id]?.length ?? 0) + (s.outbox[cs.id]?.length ?? 0) : 0))
   const t = cs ? effTab(cs, tab) : tab
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }, [count, cs?.id, t])
+  useStickToBottom(scroller, t === 'chat', `${cs?.id}:${count}`)
   if (!cs) return <aside className="bpanel"><Empty icon="queue" title="Bemor tanlanmagan" text="Roʻyxatdan bemorni tanlang: suhbat, xulosa va tarix shu yerda ochiladi." /></aside>
   const q = inQueue(cs)
   const body = q ? <div className="gr" style={{ overflow: 'auto' }}><QueuePanel cs={cs} /></div>
@@ -266,6 +268,7 @@ function WorkScreen({ id }: { id: string }) {
   const scroller = useRef<HTMLDivElement>(null)
   const t = cs ? effTab(cs, tab) : tab
   useEffect(() => { const el = scroller.current; if (el && t === 'chat') el.scrollTop = el.scrollHeight }, [count, t, cs?.id])
+  useStickToBottom(scroller, t === 'chat', `${cs?.id}:${count}`)
   const from = (loc.state as { from?: string } | null)?.from
   const back = from ?? (cs && (inQueue(cs) || cs.new_referral) ? '/doctor' : '/doctor/active')
   if (!cs) {
