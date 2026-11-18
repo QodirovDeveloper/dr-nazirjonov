@@ -82,8 +82,8 @@ export function Registry() {
   const dx = (r: RegistryEntry) => (r.diagnosis_code ? <span><b className="num">{r.diagnosis_code}</b> {r.diagnosis_text}</span> : <Chip k="uns" />)
   const exp = chief && <Button size="sm" disabled={!rows?.length} onClick={() => rows && show({ k: 'export', rows, period: periodLong })}><Icon name="down" size="s" /> Excel</Button>
   const note = !chief && <span className="chip s-off">Faqat sizning bemorlaringiz</span>
-  const filters = (
-    <div className="rw g8 wr">
+  const pills = (
+    <>
       <Drop title="Davr" icon={<Icon name="cal" size="xs" />} label={<span className="tn">{period}</span>} items={PERIODS} value={f.days ?? 0}
         onPick={k => setF(s => ({ ...s, days: k || null }))} open={drop === 'rng'} setOpen={o => setDrop(o ? 'rng' : null)} />
       {chief && (
@@ -93,10 +93,16 @@ export function Registry() {
       <Drop title="Xizmat" label={`Xizmat: ${f.service === 'online' ? 'Onlayn' : f.service === 'clinic' ? 'Klinika' : 'Hammasi'}`} active={!!f.service}
         items={[['', 'Hammasi'], ['online', 'Onlayn'], ['clinic', 'Klinika']]} value={f.service ?? ''}
         onPick={k => setF(s => ({ ...s, service: k === 'online' || k === 'clinic' ? k : null }))} open={drop === 'svc'} setOpen={o => setDrop(o ? 'svc' : null)} />
-      <label className="srch"><Icon name="search" size="s" /><input value={qText} onChange={e => setQText(e.target.value)} placeholder="Bemor ismi" aria-label="Bemor ismi" autoComplete="off" /></label>
-      <label className="srch"><Icon name="doc" size="s" /><input value={dxText} onChange={e => setDxText(e.target.value)} placeholder="Tashxis yoki kod" aria-label="Tashxis yoki kod" autoComplete="off" /></label>
-    </div>
+    </>
   )
+  const search = (
+    <>
+      <label className="srch"><Icon name="search" size="s" /><input type="search" value={qText} onChange={e => setQText(e.target.value)} placeholder="Bemor ismi" aria-label="Bemor ismi" autoComplete="off" enterKeyHint="search" /></label>
+      <label className="srch"><Icon name="doc" size="s" /><input type="search" value={dxText} onChange={e => setDxText(e.target.value)} placeholder="Tashxis yoki kod" aria-label="Tashxis yoki kod" autoComplete="off" enterKeyHint="search" /></label>
+    </>
+  )
+  /** Laptop: one row of pills and both search fields. Phone and tablet: the search fields full width, the pills scroll below. */
+  const filters = <div className="rw g8 wr">{pills}{search}</div>
   const days = rows ? [...new Set(rows.map(r => date(r.registered_at)))] : []
   const state = err && !rows ? <ErrorBlock text={err} onRetry={load} />
     : !rows ? <Skeleton rows={4} />
@@ -139,7 +145,8 @@ export function Registry() {
       <div className="st g12" style={dc === 'tb' ? { padding: '28px 18px 24px', maxWidth: 720, margin: '0 auto' } : { padding: '6px 18px 24px' }}>
         <div className="rw bt"><h1 className="h1">Reyestr</h1>{exp}</div>
         {note && <span>{note}</span>}
-        <div className="hsc">{filters}</div>
+        <div className="regsrch">{search}</div>
+        <div className="hsc"><div className="rw g8">{pills}</div></div>
         {rows && <span className="xs mu2 tn">{rows.length} ta yozuv</span>}
         <div className="st g16">
           {state ?? days.map(g => <div key={g} className="st g8"><span className="dpill">{g}</span>{rows!.filter(r => date(r.registered_at) === g).map(card)}</div>)}

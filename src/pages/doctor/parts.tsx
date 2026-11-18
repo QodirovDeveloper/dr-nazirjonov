@@ -101,6 +101,7 @@ export function DoctorThread({ cs }: { cs: DoctorCase }) {
   const outbox = useData(s => s.outbox[cs.id] ?? NO_PENDING)
   const loadMessages = useData(s => s.loadMessages)
   const retry = useData(s => s.retry)
+  const peerRead = useData(s => s.peerRead[cs.id] ?? 0)
   useEffect(() => { loadMessages(cs.id) }, [cs.id, loadMessages])
   const last = msgs?.length ? msgs[msgs.length - 1].seq : 0
   /* mark read only while the doctor can see the chat; a hidden tab catches up when it is shown again */
@@ -124,7 +125,7 @@ export function DoctorThread({ cs }: { cs: DoctorCase }) {
     const dl = dayLabel(m.created_at)
     if (dl !== day) { day = dl; items.push(<span key={'d' + m.seq} className="dayc">{dl}</span>) }
     const mine = m.sender_type === 'doctor' && m.sender_id === me?.id
-    items.push(<Bubble key={m.seq} m={m} out={mine} read={m.seq <= cs.patient_read_seq} who={who(m)} record={record} />)
+    items.push(<Bubble key={m.seq} m={m} out={mine} read={m.seq <= Math.max(cs.patient_read_seq, peerRead)} who={who(m)} record={record} />)
   })
   outbox.forEach(p => items.push(<Bubble key={p.client_msg_id} pending={p} out onRetry={() => retry(cs.id, p.client_msg_id)} />))
   return (

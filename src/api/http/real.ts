@@ -6,7 +6,7 @@ import type {
   AppNotification, Consultation, ConsultationStatus, Doctor, DoctorCase, DoctorMe, DoctorQueue, FileMeta, MedicalRecord, Message, NotificationType, Outcome,
   Patient, Payment, PaymentProvider, RecordDraft, RecordVersion, RegisterInput, RegistryEntry, RegistryFilter, Service, ServerEvent, Session, Specialty,
 } from '../types'
-import { ApiError, del, get, getTokens, http, post, put } from './client'
+import { ApiError, del, get, getTokens, http, patch, post, put } from './client'
 import { adminSide } from './admin'
 import { login, logout, register, resetPassword, sessionType } from './auth'
 import type {
@@ -15,6 +15,7 @@ import type {
   RecordVersionOut, UnreadCountOut,
 } from './schema'
 import { loginStore } from '../../lib/platform'
+import { realtimeOpen, startRealtime, stopRealtime } from './realtime'
 import { assetUrl } from '../config'
 
 /* What the server does not provide (listed in the README): reg_number in consultations, the doctors' read seq
@@ -83,6 +84,7 @@ function messageOf(m: MessageOut, cid: string, doctorName: string | undefined): 
     id: m.id, consultation_id: cid, seq: m.seq, sender_type: m.sender_type === 'patient' ? 'patient' : 'doctor', sender_id: m.sender_id,
     sender_name: m.sender_type === 'patient' ? (meCache?.full_name ?? '') : (doctorsCache?.find(d => d.id === m.sender_id)?.full_name ?? doctorName ?? 'Shifokor'),
     kind: m.kind as Message['kind'], body: m.body, file: m.file ? fileOf(m.file) : null, client_msg_id: m.client_msg_id, created_at: m.created_at,
+    edited_at: m.edited_at ?? null, deleted_at: m.deleted_at ?? null,
   }
 }
 function notificationOf(n: NotificationOut): AppNotification {
@@ -91,11 +93,21 @@ function notificationOf(n: NotificationOut): AppNotification {
 }
 const session = (): Session => ({ account_type: getTokens()!.account, access_token: getTokens()!.access })
 
-/* ---------- events: no WebSocket yet, so a light poll says "something may have changed" ---------- */
+/* ---------- events: the WebSocket (realtime.ts) while signed in, plus a poll as a safety net ---------- */
 type Listener = (e: ServerEvent) => void
 const listeners = new Set<Listener>()
+const emitAll = (e: ServerEvent) => listeners.forEach(fn => fn(e))
 export function subscribeReal(fn: Listener) { listeners.add(fn); return () => { listeners.delete(fn) } }
-setInterval(() => { if (getTokens() && document.visibilityState === 'visible') listeners.forEach(fn => fn({ type: 'sync' })) }, 8000)
+let lastPoll = 0
+/* Every 4 s: keep the socket up while signed in. Poll every 8 s without a socket, every 30 s with one
+   (the socket does not guarantee delivery). Hidden tabs do not poll. */
+setInterval(() => {
+  if (!getTokens()) { stopRealtime(); return }
+  startRealtime(emitAll)
+  if (document.visibilityState !== 'visible') return
+  const every = realtimeOpen() ? 30_000 : 8000
+  if (Date.now() - lastPoll >= every) { lastPoll = Date.now(); emitAll({ type: 'sync' }) }
+}, 4000)
 
 const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
   auth: {
@@ -147,6 +159,10 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
       return r.items.map(m => messageOf(m, cid, undefined))
     },
     send: async (cid, input) => messageOf(await post<MessageOut>(`/consultations/${cid}/messages/`, { client_msg_id: input.client_msg_id, kind: input.kind, body: input.body ?? null, file_id: input.file?.id ?? null }), cid, undefined),
+    /** PATCH …/messages/{id}/ — the patient's own text, within 1 minute. The other side gets WS message.updated. */
+    edit: async (cid, mid, body) => messageOf(await patch<MessageOut>(`/consultations/${cid}/messages/${mid}/`, { body }), cid, undefined),
+    /** DELETE …/messages/{id}/ — within 1 minute; only the deleted mark stays. */
+    remove: async (cid, mid) => { await del(`/consultations/${cid}/messages/${mid}/`); return { ok: true } },
   },
   files: {
     upload: async (file: File) => {

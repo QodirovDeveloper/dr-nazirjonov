@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, errorText, onServerEvent, onSessionExpired } from '../api'
+import { api, errorCode, errorText, onServerEvent, onSessionExpired } from '../api'
 import type { AdminMe, AppNotification, Consultation, DoctorMe, FileMeta, Message, Patient, RegisterInput } from '../api/types'
 
 /* ---------- session: a patient, a doctor or the clinic admin ---------- */
@@ -88,8 +88,18 @@ export interface Pending {
   file?: FileMeta
   local?: File
   state: 'sending' | 'failed'
+  /** Why it failed: no internet (never sent; the user retries when online) or the server said no. */
+  reason?: 'offline' | 'error'
   created_at: string
 }
+
+/** The browser's own idea of being online; the chat refuses to send while it is false. */
+export const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+
+/* The other side's last read seq per consultation, from message.read events (the REST list does not carry it).
+   Kept in localStorage so the double tick survives a reload. */
+const PEER_KEY = 'drn-peer-read'
+function loadPeer(): Record<string, number> { try { return JSON.parse(localStorage.getItem(PEER_KEY) ?? '{}') } catch { return {} } }
 interface DataState {
   consultations: Consultation[] | null
   consultationsError: string | null
@@ -99,19 +109,25 @@ interface DataState {
   messages: Record<string, Message[]>
   messagesError: Record<string, string | null>
   outbox: Record<string, Pending[]>
+  peerRead: Record<string, number>
   loadConsultations: () => Promise<void>
   loadNotifications: () => Promise<void>
   loadUnread: () => Promise<void>
   loadMessages: (cid: string) => Promise<void>
   send: (cid: string, p: Omit<Pending, 'state' | 'created_at' | 'client_msg_id'>) => Promise<void>
   retry: (cid: string, client_msg_id: string) => Promise<void>
+  /** The patient's own text, within 1 minute (server rule). Throws with the server's message. */
+  editMessage: (cid: string, mid: number, body: string) => Promise<void>
+  /** The patient's own message of any kind, within 1 minute. Throws with the server's message. */
+  deleteMessage: (cid: string, mid: number) => Promise<void>
+  notePeerRead: (cid: string, seq: number) => void
   clear: () => void
 }
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2))
 
 export const useData = create<DataState>((set, get) => ({
   consultations: null, consultationsError: null, notifications: null, notificationsError: null, unread: 0,
-  messages: {}, messagesError: {}, outbox: {},
+  messages: {}, messagesError: {}, outbox: {}, peerRead: loadPeer(),
   loadConsultations: async () => {
     try { set({ consultations: await api.consultations.list(), consultationsError: null }) }
     catch (e) { set({ consultationsError: errorText(e) }) }
@@ -124,25 +140,43 @@ export const useData = create<DataState>((set, get) => ({
   loadMessages: async (cid) => {
     try {
       const have = get().messages[cid] ?? []
-      const after = have.length ? have[have.length - 1].seq : 0
+      /* Re-read the last few as well: an edit or delete (allowed for 1 minute) changes a message without a new seq. */
+      const after = have.length ? Math.max(0, have[have.length - 1].seq - 20) : 0
       const fresh = await api.messages.list(cid, after)
-      const merged = [...(get().messages[cid] ?? [])]
-      for (const m of fresh) if (!merged.some(x => x.seq === m.seq)) merged.push(m)
-      merged.sort((a, b) => a.seq - b.seq)
+      const bySeq = new Map((get().messages[cid] ?? []).map(m => [m.seq, m]))
+      for (const m of fresh) bySeq.set(m.seq, m)
+      const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
       const outbox = (get().outbox[cid] ?? []).filter(p => !merged.some(m => m.client_msg_id === p.client_msg_id))
       set(s => ({ messages: { ...s.messages, [cid]: merged }, outbox: { ...s.outbox, [cid]: outbox }, messagesError: { ...s.messagesError, [cid]: null } }))
     } catch (e) { set(s => ({ messagesError: { ...s.messagesError, [cid]: errorText(e) } })) }
   },
   send: async (cid, p) => {
-    const item: Pending = { ...p, client_msg_id: uid(), state: 'sending', created_at: new Date().toISOString() }
+    const offline = !isOnline()
+    const item: Pending = { ...p, client_msg_id: uid(), state: offline ? 'failed' : 'sending', reason: offline ? 'offline' : undefined, created_at: new Date().toISOString() }
     set(s => ({ outbox: { ...s.outbox, [cid]: [...(s.outbox[cid] ?? []), item] } }))
-    await deliver(cid, item)
+    if (!offline) await deliver(cid, item)
   },
   retry: async (cid, id) => {
     const item = (get().outbox[cid] ?? []).find(p => p.client_msg_id === id)
     if (!item) return
+    if (!isOnline()) { toast('Internet yoʻq: ulanish tiklangach qayta yuboring', 'bad'); return }
     set(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === id ? { ...p, state: 'sending' } : p) } }))
     await deliver(cid, { ...item, state: 'sending' })
+  },
+  editMessage: async (cid, mid, body) => {
+    const m = await api.messages.edit(cid, mid, body)
+    set(s => ({ messages: { ...s.messages, [cid]: (s.messages[cid] ?? []).map(x => (x.id === mid ? { ...x, ...m, sender_name: x.sender_name } : x)) } }))
+  },
+  deleteMessage: async (cid, mid) => {
+    await api.messages.remove(cid, mid)
+    const at = new Date().toISOString()
+    set(s => ({ messages: { ...s.messages, [cid]: (s.messages[cid] ?? []).map(x => (x.id === mid ? { ...x, body: null, file: null, deleted_at: at } : x)) } }))
+  },
+  notePeerRead: (cid, seq) => {
+    if ((get().peerRead[cid] ?? 0) >= seq) return
+    const peerRead = { ...get().peerRead, [cid]: seq }
+    set({ peerRead })
+    try { localStorage.setItem(PEER_KEY, JSON.stringify(peerRead)) } catch { /* private mode */ }
   },
   clear: () => set({ consultations: null, notifications: null, unread: 0, messages: {}, outbox: {}, messagesError: {} }),
 }))
@@ -161,8 +195,10 @@ async function deliver(cid: string, item: Pending) {
     await api.messages.send(cid, { client_msg_id: item.client_msg_id, kind: item.kind, body: item.body, file })
     await st.loadMessages(cid)
   } catch (e) {
-    useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? { ...p, state: 'failed' } : p) } }))
-    toast(errorText(e), 'bad')
+    /* No answer at all (or the browser says offline): the message was not sent. It stays here, marked, until the user retries. */
+    const reason = !isOnline() || errorCode(e) === null ? 'offline' : 'error'
+    useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? { ...p, state: 'failed', reason } : p) } }))
+    toast(reason === 'offline' ? 'Internet yoʻq: xabar yuborilmadi' : errorText(e), 'bad')
   }
 }
 
@@ -176,6 +212,8 @@ onServerEvent(e => {
   if (e.type === 'sync') { if (patient) d.loadConsultations(); d.loadUnread(); if (d.notifications) d.loadNotifications(); Object.keys(d.messages).forEach(id => d.loadMessages(id)); return }
   if (patient && (e.type === 'consultation.status' || e.type === 'payment.status' || e.type === 'message.read')) d.loadConsultations()
   if (e.type === 'message.new') { if (patient) d.loadConsultations(); if (d.messages[e.consultation_id]) d.loadMessages(e.consultation_id) }
+  if ((e.type === 'message.updated' || e.type === 'message.deleted') && d.messages[e.consultation_id]) d.loadMessages(e.consultation_id)
+  if (e.type === 'message.read' && e.read_seq != null && e.by !== role) d.notePeerRead(e.consultation_id, e.read_seq)
   if (e.type === 'notification.new') { d.loadUnread(); if (d.notifications) d.loadNotifications() }
 })
 

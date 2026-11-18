@@ -8,6 +8,7 @@ import type {
   FileMeta, MedicalRecord, Message, Outcome, Patient, Payment, PaymentProvider, RecordDraft, RecordVersion,
   RegisterInput, RegistryEntry, RegistryFilter, ReportSummary, ResetCode, Service, ServerEvent, Session,
 } from '../types'
+import { AMEND_WINDOW_MS } from '../types'
 import { loginStore } from '../../lib/platform'
 
 const LS_DB = 'drn-mock-db-v3'
@@ -111,7 +112,7 @@ function seed(): DB {
   const M = (c: ConsultationRow, t: number, who: 'patient' | 'doctor', sender: string, kind: Message['kind'], body: string | null, file: FileMeta | null = null) => {
     c.last_seq += 1
     const name = who === 'patient' ? db.patients.find(p => p.id === sender)!.full_name : db.doctors.find(d => d.id === sender)!.full_name
-    db.messages.push({ id: db.next_msg_id++, consultation_id: c.id, seq: c.last_seq, sender_type: who, sender_id: sender, sender_name: name, kind, body, file, client_msg_id: uid(), created_at: iso(t) })
+    db.messages.push({ id: db.next_msg_id++, consultation_id: c.id, seq: c.last_seq, sender_type: who, sender_id: sender, sender_name: name, kind, body, file, client_msg_id: uid(), created_at: iso(t), edited_at: null, deleted_at: null })
   }
   const R = (c: ConsultationRow, by: string, t: number, code: string, text: string, treatment: string, anamnesis: string, followUp: number | null) => {
     const author = pub(db.doctors.find(d => d.id === by)!)
@@ -387,6 +388,17 @@ function access(id: string): { c: ConsultationRow; who: Who } {
   }
   return { c, who: s }
 }
+/** The server's rules for editing and deleting: the patient, their own message, 1 minute, open chat, not deleted yet. */
+function amendable(cid: string, mid: number): Message {
+  const { c, who } = access(cid)
+  if (who.type !== 'patient') fail(403, 'forbidden', 'Faqat bemor oʻz xabarini oʻzgartira oladi.')
+  const m = db.messages.find(x => x.consultation_id === cid && x.id === mid) ?? fail(404, 'not_found', 'Xabar topilmadi.')
+  if (m.sender_type !== 'patient' || m.sender_id !== who.id) fail(403, 'forbidden', 'Faqat oʻz xabaringizni oʻzgartira olasiz.')
+  if (m.deleted_at) fail(409, 'deleted', 'Bu xabar allaqachon oʻchirilgan.')
+  if (!['paid', 'in_progress'].includes(c.status)) fail(409, 'chat_closed', 'Suhbat yopilgan.')
+  if (Date.now() - Date.parse(m.created_at) > AMEND_WINDOW_MS) fail(409, 'edit_window_passed', '1 daqiqa oʻtdi: endi bu xabar tibbiy hujjatning bir qismi.')
+  return m
+}
 function own(id: string) { const { c, who } = access(id); if (who.type !== 'patient') fail(403, 'forbidden', 'Faqat bemor uchun.'); return c }
 function mine(id: string) { const { c, who } = access(id); if (who.type !== 'doctor') fail(403, 'forbidden', 'Faqat shifokor uchun.'); return { c, d: meDoctor() } }
 function notify(account: string, type: AppNotification['type'], title: string, body: string, cid: string | null) {
@@ -395,7 +407,7 @@ function notify(account: string, type: AppNotification['type'], title: string, b
 }
 function addMessage(c: ConsultationRow, who: 'patient' | 'doctor', senderId: string, name: string, kind: Message['kind'], body: string | null, file: FileMeta | null, clientId = uid()) {
   c.last_seq += 1
-  const msg: Message = { id: db.next_msg_id++, consultation_id: c.id, seq: c.last_seq, sender_type: who, sender_id: senderId, sender_name: name, kind, body, file, client_msg_id: clientId, created_at: iso(Date.now()) }
+  const msg: Message = { id: db.next_msg_id++, consultation_id: c.id, seq: c.last_seq, sender_type: who, sender_id: senderId, sender_name: name, kind, body, file, client_msg_id: clientId, created_at: iso(Date.now()), edited_at: null, deleted_at: null }
   db.messages.push(msg)
   if (who === 'doctor') c.doctor_reads[senderId] = c.last_seq
   if (who === 'patient' && !doctorOnline()) db.read_due.push({ consultation_id: c.id, seq: msg.seq, at: Date.now() + 4000 })
@@ -443,7 +455,7 @@ function tick() {
     db.read_due = db.read_due.filter(r => r.at > now)
     for (const r of due) {
       const c = db.consultations.find(x => x.id === r.consultation_id)
-      if (c && c.status === 'in_progress' && c.doctor_id && r.seq > (c.doctor_reads[c.doctor_id] ?? 0)) { c.doctor_reads[c.doctor_id] = r.seq; emit({ type: 'message.read', consultation_id: c.id }) }
+      if (c && c.status === 'in_progress' && c.doctor_id && r.seq > (c.doctor_reads[c.doctor_id] ?? 0)) { c.doctor_reads[c.doctor_id] = r.seq; emit({ type: 'message.read', consultation_id: c.id, read_seq: r.seq, by: 'doctor' }) }
     }
     changed = true
   }
@@ -460,6 +472,8 @@ async function call<T>(fn: () => T, ms?: number): Promise<T> {
 
 /* ---------- endpoints ---------- */
 const PHONE_RE = /^\+998\d{9}$/
+/** Temporary demo switch: payments in the mock skip the IKPU check and are paid at once (see payments.create). */
+const MOCK_INSTANT_PAY = true
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const PHOTO_MAX = 5 * 1024 * 1024
 function checkLogin(phone: string, ok: boolean) {
@@ -588,20 +602,22 @@ export const mock = {
     /** POST /consultations/{id}/read/ — the patient's or this doctor's last read seq. */
     markRead: (id: string, seq: number) => call(() => {
       const { c, who } = access(id)
-      if (who.type === 'patient') { if (seq > c.patient_read_seq) { c.patient_read_seq = Math.min(seq, c.last_seq); emit({ type: 'message.read', consultation_id: c.id }) } }
-      else if (seq > (c.doctor_reads[who.id] ?? 0)) { c.doctor_reads[who.id] = Math.min(seq, c.last_seq); emit({ type: 'message.read', consultation_id: c.id }) }
+      if (who.type === 'patient') { if (seq > c.patient_read_seq) { c.patient_read_seq = Math.min(seq, c.last_seq); emit({ type: 'message.read', consultation_id: c.id, read_seq: c.patient_read_seq, by: 'patient' }) } }
+      else if (seq > (c.doctor_reads[who.id] ?? 0)) { c.doctor_reads[who.id] = Math.min(seq, c.last_seq); emit({ type: 'message.read', consultation_id: c.id, read_seq: c.doctor_reads[who.id], by: 'doctor' }) }
       return { ok: true }
     }, 60),
   },
   payments: {
-    /** POST /consultations/{id}/payments/ — returns the provider checkout link. Here the "webhook" lands after ~3 s. */
+    /** POST /consultations/{id}/payments/ — returns the provider checkout link.
+     *  Demo, for now (2026-11-18): no IKPU check and the "webhook" lands at once, so pressing pay means paid.
+     *  The real server still requires IKPU and the package code; set MOCK_INSTANT_PAY to false to mirror it again. */
     create: (consultation_id: string, provider: PaymentProvider) => call((): Payment => {
       const c = own(consultation_id)
       if (c.status !== 'pending_payment') fail(409, 'not_payable', 'Bu buyurtma toʻlovni kutmayapti.')
       const svc = db.services.find(s => s.id === c.service_id)
-      if (svc && (!svc.ikpu_code || !svc.package_code)) fail(409, 'fiscal_data_missing', 'Xizmatda fiskal maʼlumot (IKPU va qadoq kodi) yoʻq. Administratorga murojaat qiling.')
+      if (!MOCK_INSTANT_PAY && svc && (!svc.ikpu_code || !svc.package_code)) fail(409, 'fiscal_data_missing', 'Xizmatda fiskal maʼlumot (IKPU va qadoq kodi) yoʻq. Administratorga murojaat qiling.')
       const p: PaymentRow = { id: 'pay-' + uid(), order_no: 'O-' + c.id.slice(-6), consultation_id: c.id, provider, amount_tiyin: c.price_tiyin, status: 'pending', paid_at: null,
-        checkout_url: provider === 'payme' ? 'https://checkout.paycom.uz/' : 'https://my.click.uz/services/pay', provider_active: provider === 'payme', complete_due: Date.now() + 3000 }
+        checkout_url: provider === 'payme' ? 'https://checkout.paycom.uz/' : 'https://my.click.uz/services/pay', provider_active: provider === 'payme', complete_due: Date.now() + (MOCK_INSTANT_PAY ? 0 : 3000) }
       p.created_at = iso(Date.now())
       db.payments.push(p)
       const { provider_active: _a, complete_due: _d, ...out } = p; void _a; void _d
@@ -616,7 +632,24 @@ export const mock = {
   },
   messages: {
     /** GET /consultations/{id}/messages/?after_seq= — any participant. */
-    list: (cid: string, after_seq = 0) => call(() => { access(cid); return db.messages.filter(m => m.consultation_id === cid && m.seq > after_seq).sort((a, b) => a.seq - b.seq) }, 160),
+    list: (cid: string, after_seq = 0) => call(() => { access(cid); return db.messages.filter(m => m.consultation_id === cid && m.seq > after_seq).sort((a, b) => a.seq - b.seq).map(m => ({ ...m, edited_at: m.edited_at ?? null, deleted_at: m.deleted_at ?? null })) }, 160),
+    /** PATCH /consultations/{id}/messages/{mid}/ — the patient's own text, within 1 minute, while the chat is open. */
+    edit: (cid: string, mid: number, body: string) => call((): Message => {
+      const m = amendable(cid, mid)
+      if (m.kind !== 'text') fail(409, 'not_editable', 'Faqat matnli xabarni tahrirlash mumkin.')
+      const text = body.trim()
+      if (!text) fail(422, 'empty', 'Xabar boʻsh boʻlmasin.')
+      m.body = text.slice(0, 4000); m.edited_at = iso(Date.now())
+      emit({ type: 'message.updated', consultation_id: cid, message_id: m.id })
+      return { ...m, deleted_at: null }
+    }, 220),
+    /** DELETE /consultations/{id}/messages/{mid}/ — the patient's own message of any kind, within 1 minute; only the mark stays. */
+    remove: (cid: string, mid: number) => call(() => {
+      const m = amendable(cid, mid)
+      m.body = null; m.file = null; m.deleted_at = iso(Date.now())
+      emit({ type: 'message.deleted', consultation_id: cid, message_id: m.id })
+      return { ok: true }
+    }, 220),
     /** POST /consultations/{id}/messages/ — the patient from paid on, a doctor while in_progress; read-only after completed. */
     send: (cid: string, input: { client_msg_id: string; kind: 'text' | 'voice' | 'file'; body?: string; file?: FileMeta }) => call(() => {
       const { c, who } = access(cid)

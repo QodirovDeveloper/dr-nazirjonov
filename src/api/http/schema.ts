@@ -239,7 +239,13 @@ export interface MessageOut {
   file: FileBrief | null
   client_msg_id: string
   created_at: string
+  /** Added 2026-11-18: the patient edited / deleted it within 1 minute. */
+  edited_at: string | null
+  deleted_at: string | null
 }
+export interface MessageEdit { body: string }
+export interface ReadOut { read_seq: number }
+export interface WsTicketOut { ticket: string; expires_in: number }
 export interface NotificationOut {
   id: string
   type: string

@@ -865,7 +865,47 @@
   .phup-cam:disabled{opacity:.5}
   .pbar{display:block;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden}
   .pbar i{display:block;height:100%;background:var(--primary);border-radius:inherit;transition:width .2s var(--ease-out)}
+  /* Registry on phone and tablet: the two search fields full width (side by side on tablets), comfortable to tap. */
+  .regsrch{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .tb .regsrch{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .regsrch .srch{height:44px;border-radius:var(--radius-field)}
+  .regsrch .srch input{width:100%;font-size:16px}
+  .regsrch .srch input::-webkit-search-cancel-button{cursor:pointer}
+  /* ---------- chat 2026-11-18: edit/delete, read ticks, offline, composer ---------- */
+  .bub p{white-space:pre-wrap;overflow-wrap:anywhere}
+  .bub.can{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .bub.can:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .bub.gone{background:transparent!important;color:var(--ink-3)!important;box-shadow:inset 0 0 0 1.5px var(--line)!important;font-style:italic}
+  .gone-t{display:inline-flex;align-items:center;gap:6px;font-size:14.5px}
+  .bub .tm .edt{font-style:italic;margin-right:2px}
+  .tk{display:inline-flex}
+  .bub.out .tk.rd{color:var(--signal-soft,#8fd3ff);opacity:1}
+  .amend-hint{align-self:flex-end;display:inline-flex;align-items:center;gap:6px;margin-top:-4px;padding:4px 10px;border-radius:999px;background:var(--signal-tint);color:var(--signal-ink);font-size:12px;font-weight:600}
+  .amend-hint .tn{min-width:2.4ch;text-align:right}
+  .msgprev{padding:12px 14px;border-radius:14px;background:var(--surface-2);font-size:15px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+  .msgprev.file{display:flex;align-items:center;gap:8px}
+  .li.dgr b{color:var(--danger)}
+  .li.dgr .lic{color:var(--danger);background:var(--danger-tint)}
+  .offbar{margin:0 12px 6px;padding:8px 12px;border-radius:12px;background:var(--danger-tint);color:var(--danger);font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex:0 0 auto}
+  .vhint.tip{align-items:flex-start}
+  .vhint.tip .gr{min-width:0}
+  .tipx{margin-left:auto;flex:0 0 22px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:inherit;opacity:.75}
+  .tipx:hover{opacity:1;background:rgba(0,0,0,.06)}
+  /* Composer: attach · growing text field · mic (when empty) · send (always there, dimmed while empty). */
+  form.comp{align-items:flex-end}
+  .comp .in{align-items:flex-end}
+  .comp .in textarea{flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:16px;line-height:1.4;resize:none;padding:13px 0;max-height:132px;display:block}
+  .comp .in textarea::placeholder{color:var(--ink-3)}
+  form.comp .snd{display:grid}
+  form.comp .mic,form.comp .snd{width:48px;height:48px;flex:0 0 48px}
+  form.comp .mic{background:var(--surface-2);color:var(--primary)}
+  form.comp .snd{background:var(--primary);color:var(--on-primary);transition:opacity var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
+  form.comp .snd:disabled{opacity:.35;cursor:default}
+  form.comp .snd:not(:disabled):active{transform:scale(.94)}
+  .dark form.comp .mic{background:rgba(255,255,255,.08);color:var(--on-primary)}
 }
+
+
 
 
 

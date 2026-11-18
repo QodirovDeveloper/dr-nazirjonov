@@ -2,16 +2,16 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { m as motion } from 'motion/react'
 import { specLabel, specialtyOf } from '../lib/specialty'
 import { useNavigate, useParams } from 'react-router'
-import { api } from '../api'
-import type { MedicalRecord, Message } from '../api/types'
+import { api, errorText } from '../api'
+import { AMEND_WINDOW_MS, type MedicalRecord, type Message } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { bytes, date, dayLabel, duration, initials, shortDate, som, time } from '../lib/format'
 import { POP_SPRING } from '../lib/motion'
 import { cap, chipOf, journey, stageOf } from '../lib/status'
-import { toast, useData, visitOf, type Pending } from '../stores/app'
+import { isOnline, toast, useData, visitOf, type Pending } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, Wave } from '../ui/kit'
+import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, TextArea, Wave } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { useConsultations } from './common'
 
@@ -67,13 +67,45 @@ export function RecordCard({ recordId, onOpen }: { recordId: string | null; onOp
   )
 }
 
+/* ---------- edit / delete window (the patient, 1 minute) ---------- */
+/** Whole seconds left in the 1-minute window; ticks once a second and stops at 0. */
+export function useSecondsLeft(createdAt: string | undefined, enabled: boolean) {
+  const left = () => (createdAt ? Math.max(0, Math.ceil((AMEND_WINDOW_MS - (Date.now() - Date.parse(createdAt))) / 1000)) : 0)
+  const [s, setS] = useState(left)
+  useEffect(() => {
+    if (!enabled) return
+    setS(left())
+    const t = setInterval(() => { const v = left(); setS(v); if (v <= 0) clearInterval(t) }, 1000)
+    return () => clearInterval(t)
+  }, [createdAt, enabled]) // eslint-disable-line react-hooks/exhaustive-deps
+  return enabled ? s : 0
+}
+
 /* ---------- one bubble ---------- */
-/** out: my own message (right side); read: the other side has read it (double tick); who: sender label above someone else's message. */
-export function Bubble({ m, pending, out, read, who, record, onRetry }: {
-  m?: Message; pending?: Pending; out: boolean; read?: boolean; who?: string | null; record?: ReactNode; onRetry?: () => void
+/** out: my own message (right side); read: the other side has read it (double tick); who: sender label above someone else's message.
+ *  onAmend: given only for the patient's own messages; while the 1-minute window is open a tap or a long press opens the edit sheet. */
+export function Bubble({ m, pending, out, read, who, record, onRetry, onAmend }: {
+  m?: Message; pending?: Pending; out: boolean; read?: boolean; who?: string | null; record?: ReactNode; onRetry?: () => void; onAmend?: (m: Message) => void
 }) {
   const kind = pending ? pending.kind : m!.kind
+  const left = useSecondsLeft(m?.created_at, !!m && !!onAmend && !m.deleted_at && kind !== 'record')
+  const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   if (kind === 'record') return <>{record}</>
+  if (m?.deleted_at) {
+    return (
+      <div className={`bub ${out ? 'out' : 'in'} gone`}>
+        <span className="gone-t"><Icon name="x" size="xs" />Bu xabar oʻchirildi</span>
+        <span className="tm">{time(m.created_at)}</span>
+      </div>
+    )
+  }
+  const amend = left > 0 && m && onAmend ? () => onAmend(m) : undefined
+  const hold = amend ? {
+    onPointerDown: () => { clearTimeout(press.current); press.current = setTimeout(amend, 450) },
+    onPointerUp: () => clearTimeout(press.current),
+    onPointerLeave: () => clearTimeout(press.current),
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  } : {}
   const file = pending ? pending.file : m!.file
   const body = pending ? pending.body : m!.body
   const fail = pending?.state === 'failed'
@@ -93,16 +125,68 @@ export function Bubble({ m, pending, out, read, who, record, onRetry }: {
   /* Only new messages pop in: my own while sending, and the other side's that arrived in the last 15 seconds.
      Opening a chat shows its history still. */
   const fresh = (!!pending && !fail) || (!out && Date.now() - Date.parse(at) < 15_000)
-  const tick = pending ? (fail ? 'yuborilmadi' : <><Icon name="clock" size="xs" />yuborilmoqda</>)
-    : out ? (read ? <span title="Oʻqildi" style={{ display: 'inline-flex' }}><Icon name="checks" /></span> : <span title="Yetkazildi" style={{ display: 'inline-flex' }}><Icon name="check" /></span>) : null
+  const tick = pending ? (fail ? (pending.reason === 'offline' ? 'Internet yoʻq · yuborilmadi' : 'yuborilmadi') : <><Icon name="clock" size="xs" />yuborilmoqda</>)
+    : out ? (read
+      ? <span className="tk rd" title="Oʻqildi" aria-label="Oʻqildi"><Icon name="checks" /></span>
+      : <span className="tk" title="Yetkazildi, hali oʻqilmagan" aria-label="Yetkazildi"><Icon name="check" /></span>) : null
   return (
-    <motion.div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
-      initial={fresh ? { opacity: 0, y: 14, scale: 0.96 } : false} animate={{ opacity: 1, y: 0, scale: 1 }} transition={POP_SPRING}>
-      {who && !out && <span className="who">{who}</span>}
-      {inner}
-      <span className="tm">{time(at)} {tick}</span>
-      {fail && <button type="button" className="lnk xs" style={{ color: 'inherit', textDecoration: 'underline' }} onClick={onRetry}>Qayta yuborish</button>}
-    </motion.div>
+    <>
+      <motion.div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}${amend ? ' can' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
+        initial={fresh ? { opacity: 0, y: 14, scale: 0.96 } : false} animate={{ opacity: 1, y: 0, scale: 1 }} transition={POP_SPRING}
+        onClick={amend && kind === 'text' ? amend : undefined} {...hold}
+        role={amend && kind === 'text' ? 'button' : undefined} tabIndex={amend && kind === 'text' ? 0 : undefined}
+        onKeyDown={amend && kind === 'text' ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); amend() } }) : undefined}>
+        {who && !out && <span className="who">{who}</span>}
+        {inner}
+        <span className="tm">{m?.edited_at && <span className="edt">Oʻzgartirildi ·</span>}{time(at)} {tick}</span>
+        {fail && <button type="button" className="lnk xs" style={{ color: 'inherit', textDecoration: 'underline' }} onClick={onRetry}>Qayta yuborish</button>}
+      </motion.div>
+      {amend && (
+        <button type="button" className="amend-hint" onClick={amend}>
+          <Icon name="pen" size="xs" />{kind === 'text' ? 'Xabarni tahrirlash uchun bosing' : 'Oʻchirish uchun bosing'} · <span className="tn">{left} s</span>
+        </button>
+      )}
+    </>
+  )
+}
+
+/* ---------- the patient's edit / delete sheet (1 minute after sending) ---------- */
+export function MessageSheet({ cid, m, onClose }: { cid: string; m: Message; onClose: () => void }) {
+  const editMessage = useData(s => s.editMessage)
+  const deleteMessage = useData(s => s.deleteMessage)
+  const left = useSecondsLeft(m.created_at, true)
+  const [mode, setMode] = useState<'menu' | 'edit' | 'delete'>('menu')
+  const [text, setText] = useState(m.body ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const over = left <= 0
+  const run = async (fn: () => Promise<void>, done: string) => {
+    setBusy(true); setErr(null)
+    try { await fn(); toast(done); onClose() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
+  }
+  const save = () => { const t = text.trim(); if (!t || t === m.body) { onClose(); return } void run(() => editMessage(cid, m.id, t), 'Xabar oʻzgartirildi') }
+  const preview = m.kind === 'text' ? m.body : m.kind === 'voice' ? 'Ovozli xabar' : (m.file?.name ?? 'Fayl')
+  const foot = over ? <Button kind="sec" onClick={onClose}>Yopish</Button>
+    : mode === 'edit' ? <><Button kind="sec" disabled={busy} onClick={() => { setMode('menu'); setErr(null) }}>Bekor qilish</Button><Button loading={busy} disabled={!text.trim()} onClick={save}>Saqlash</Button></>
+    : mode === 'delete' ? <><Button kind="sec" disabled={busy} onClick={() => { setMode('menu'); setErr(null) }}>Bekor qilish</Button><Button kind="dg" loading={busy} onClick={() => run(() => deleteMessage(cid, m.id), 'Xabar oʻchirildi')}>Oʻchirish</Button></>
+    : undefined
+  return (
+    <Overlay title={mode === 'edit' ? 'Xabarni tahrirlash' : mode === 'delete' ? 'Xabar oʻchirilsinmi?' : 'Xabar'} onClose={onClose} foot={foot} width={420}>
+      {over
+        ? <Note tone="warn" icon="lock">1 daqiqa oʻtdi: endi bu xabar tibbiy hujjatning bir qismi va uni oʻzgartirib boʻlmaydi.</Note>
+        : <p className="xs mu rw g6"><Icon name="clock" size="xs" /><span>Yana <b className="tn">{left}</b> soniya ichida oʻzgartirish mumkin.</span></p>}
+      {mode === 'edit' && !over
+        ? <TextArea label="Matn" value={text} onChange={setText} maxLength={4000} rows={4} />
+        : <div className={`msgprev${m.kind !== 'text' ? ' file' : ''}`}>{m.kind !== 'text' && <Icon name={m.kind === 'voice' ? 'mic' : 'file'} size="s" />}<span>{preview}</span></div>}
+      {mode === 'delete' && !over && <p className="sm mu">Suhbatda uning oʻrnida «Bu xabar oʻchirildi» yozuvi qoladi.</p>}
+      {mode === 'menu' && !over && (
+        <div className="st">
+          {m.kind === 'text' && <button type="button" className="li" onClick={() => setMode('edit')}><span className="lic"><Icon name="pen" /></span><span className="gr st g4"><b>Tahrirlash</b><span className="sm mu">Matnni tuzating, yonida «Oʻzgartirildi» chiqadi</span></span></button>}
+          <button type="button" className="li dgr" onClick={() => setMode('delete')}><span className="lic"><Icon name="trash" /></span><span className="gr st g4"><b>Oʻchirish</b><span className="sm mu">Shifokor ham «Bu xabar oʻchirildi» deb koʻradi</span></span></button>
+        </div>
+      )}
+      {err && <Note tone="bad" icon="alert">{err}</Note>}
+    </Overlay>
   )
 }
 
@@ -144,8 +228,25 @@ function CameraDialog({ onClose, onShot, onFallback }: { onClose: () => void; on
 
 /* ---------- composer: text, file, voice ---------- */
 const VOICE_TYPES = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus']
-export function Composer({ cid }: { cid: string }) {
+/** Follows the browser's online / offline state. */
+export function useOnline() {
+  const [on, setOn] = useState(isOnline)
+  useEffect(() => {
+    const up = () => setOn(true), down = () => setOn(false)
+    window.addEventListener('online', up); window.addEventListener('offline', down)
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down) }
+  }, [])
+  return on
+}
+
+const TIP_KEY = 'drn-tip-amend'
+/** amend: the patient's composer — shows once that sent messages can be changed for 1 minute. */
+export function Composer({ cid, amend = false }: { cid: string; amend?: boolean }) {
   const send = useData(s => s.send)
+  const online = useOnline()
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [tip, setTip] = useState(() => { try { return amend && localStorage.getItem(TIP_KEY) !== '1' } catch { return amend } })
+  const hideTip = () => { setTip(false); try { localStorage.setItem(TIP_KEY, '1') } catch { /* private mode */ } }
   const [text, setText] = useState('')
   const [mode, setMode] = useState<'idle' | 'rec' | 'pre'>('idle')
   const [secs, setSecs] = useState(0)
@@ -219,7 +320,7 @@ export function Composer({ cid }: { cid: string }) {
             <div className="st g4"><b style={{ wordBreak: 'break-all' }}>{picked.name}</b><span className="sm mu tn">{bytes(picked.size)}</span></div>
           </div>
           {picked.size > 25 * 1024 * 1024 && <Note tone="bad" icon="alert">Fayl 25 MB dan katta. Kichikroq fayl tanlang.</Note>}
-          <Note tone="warn" icon="alert">Yuborilgan faylni oʻchirib boʻlmaydi: u tibbiy hujjatning bir qismi boʻladi.</Note>
+          <Note tone="warn" icon="alert">{amend ? 'Yuborilgan faylni faqat 1 daqiqa ichida oʻchirish mumkin, keyin u tibbiy hujjatning bir qismi boʻladi.' : 'Yuborilgan faylni oʻchirib boʻlmaydi: u tibbiy hujjatning bir qismi boʻladi.'}</Note>
         </Overlay>
       )}
     </>
@@ -238,17 +339,32 @@ export function Composer({ cid }: { cid: string }) {
         <IconButton icon="trash" label="Oʻchirish" onClick={() => { setClip(null); setMode('idle') }} />
         <button type="button" className="mic" aria-label="Yuborish" onClick={sendVoice}><Icon name="send" /></button>
       </div>
-      <p className="xs mu2 ctr">Yuborilgan ovozli xabarni oʻchirib boʻlmaydi.</p>
+      <p className="xs mu2 ctr">{amend ? 'Yuborgach 1 daqiqa ichida oʻchirish mumkin, keyin u tibbiy hujjatga aylanadi.' : 'Yuborilgan ovozli xabarni oʻchirib boʻlmaydi.'}</p>
     </div>
   )
+  /* The field grows with the text up to about five lines, then scrolls. */
+  const grow = (el: HTMLTextAreaElement | null) => { if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px` }
+  const submit = () => { sendText(); requestAnimationFrame(() => grow(field.current)) }
+  /* Enter sends on a keyboard; on touch screens Enter makes a new line and the send button sends. Shift+Enter: new line. */
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+  const hasText = !!text.trim()
   return (
     <>
-      {!text && <div className="vhint"><Icon name="mic" size="xs" /> Gapirish qulayroqmi? Mikrofonni bosing.</div>}
-      <form className={`comp${text.trim() ? ' typing' : ''}`} onSubmit={e => { e.preventDefault(); sendText() }}>
+      {!online && <div className="offbar" role="status"><Icon name="wifi" size="xs" />Internet yoʻq — xabarlar yuborilmaydi. Ulanish tiklangach qayta yuboring.</div>}
+      {online && tip && (
+        <div className="vhint tip"><Icon name="pen" size="xs" /><span className="gr">Yuborgan xabaringizni <b>1 daqiqa</b> ichida tahrirlash yoki oʻchirish mumkin — xabar ustiga bosing.</span>
+          <button type="button" className="tipx" aria-label="Yopish" onClick={hideTip}><Icon name="x" size="xs" /></button></div>
+      )}
+      {online && !tip && !text && <div className="vhint"><Icon name="mic" size="xs" /> Gapirish qulayroqmi? Mikrofonni bosing.</div>}
+      <form className={`comp${hasText ? ' typing' : ''}`} onSubmit={e => { e.preventDefault(); submit() }}>
         <IconButton icon="clip" label="Fayl biriktirish" onClick={() => setAttach(true)} />
-        <label className="in"><input value={text} onChange={e => setText(e.target.value)} placeholder="Xabar yozing" aria-label="Xabar" autoComplete="off" maxLength={4000} /></label>
-        <button type="button" className="mic" aria-label="Ovozli xabar" onClick={start}><Icon name="mic" /></button>
-        <button type="submit" className="snd" aria-label="Yuborish"><Icon name="send" /></button>
+        <label className="in">
+          <textarea ref={field} rows={1} value={text} placeholder="Xabar yozing…" aria-label="Xabar" maxLength={4000} enterKeyHint={coarse ? 'enter' : 'send'}
+            onChange={e => { setText(e.target.value); grow(e.target) }}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
+        </label>
+        {!hasText && <button type="button" className="mic" aria-label="Ovozli xabar" onClick={start}><Icon name="mic" /></button>}
+        <button type="submit" className="snd" aria-label="Yuborish" disabled={!hasText}><Icon name="send" /></button>
       </form>
       {picker}
       {dialogs}
@@ -269,6 +385,8 @@ export function Chat() {
   const loadMessages = useData(s => s.loadMessages)
   const retry = useData(s => s.retry)
   const [info, setInfo] = useState(false)
+  const [sheet, setSheet] = useState<Message | null>(null)
+  const peerRead = useData(s => s.peerRead[id] ?? 0)
   const scroller = useRef<HTMLDivElement>(null)
   const c = list?.find(x => x.id === id) ?? null
   const open = !!c && ['paid', 'in_progress', 'completed'].includes(c.status)
@@ -294,6 +412,8 @@ export function Chat() {
     : c.status === 'cancelled' ? <Empty icon="x" title="Konsultatsiya bekor qilindi" text={c.cancel_reason === 'refund' ? 'Toʻlangan summa qaytariladi.' : 'Toʻlanmagan buyurtma yopildi.'} />
     : null
 
+  /* The patient may change their own messages while the chat is open (paid or in progress). */
+  const chatOpen = c.status === 'paid' || c.status === 'in_progress'
   let thread = null
   if (!blocked) {
     if (msgErr && !msgs) thread = <ErrorBlock text={msgErr} onRetry={() => loadMessages(id)} />
@@ -310,7 +430,9 @@ export function Chat() {
       msgs.forEach(m => {
         const dl = dayLabel(m.created_at)
         if (dl !== day) { day = dl; items.push(<span key={'d' + m.seq} className="dayc">{dl}</span>) }
-        items.push(<Bubble key={m.seq} m={m} out={m.sender_type === 'patient'} read={m.seq <= c.peer_read_seq} who={who(m)} record={record} />)
+        const mine = m.sender_type === 'patient'
+        items.push(<Bubble key={m.seq} m={m} out={mine} read={m.seq <= Math.max(c.peer_read_seq, peerRead)} who={who(m)} record={record}
+          onAmend={mine && chatOpen ? setSheet : undefined} />)
       })
       outbox.forEach(p => items.push(<Bubble key={p.client_msg_id} pending={p} out onRetry={() => retry(id, p.client_msg_id)} />))
       thread = (
@@ -323,8 +445,9 @@ export function Chat() {
   }
   const foot = blocked ? null : c.status === 'completed'
     ? <div className="rofoot"><Icon name="check" size="s" /><span>Konsultatsiya yakunlandi, suhbat faqat oʻqish uchun. Keyingi savollar — klinikadagi qayta koʻrikda.</span></div>
-    : <Composer cid={c.id} />
+    : <Composer cid={c.id} amend />
   const stepText = ({ queue: '3/5 · Navbatda', chat: '3/5 · Shifokor bilan suhbat', ref: `4/5 · ${spec ? cap(spec.specialty) : 'Mutaxassis'} bilan suhbat`, done: '5/5 · Xulosa tayyor', clinic: '5/5 · Xulosa tayyor' } as Record<string, string>)[stage] ?? ''
+  const sheetDialog = sheet && <MessageSheet cid={c.id} m={sheet} onClose={() => setSheet(null)} />
   const infoDialog = info && (
     <Overlay title="Konsultatsiya" onClose={() => setInfo(false)}>
       <div className="rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} size="lg" /><div><b className="h3">{name}</b><div className="sm mu">{d && specLabel(d.specialty)}</div></div></div>
@@ -347,6 +470,7 @@ export function Chat() {
         {strip}
         {blocked ?? thread}
         {infoDialog}
+        {sheetDialog}
       </Shell>
     )
   }
@@ -363,6 +487,7 @@ export function Chat() {
         <aside className="chside st g16"><span className="lbl">Yoʻl</span><JourneyV nodes={nodes} /></aside>
       </div>
       {infoDialog}
+      {sheetDialog}
     </Shell>
   )
 }

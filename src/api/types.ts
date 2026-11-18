@@ -117,7 +117,14 @@ export interface Message {
   file: FileMeta | null
   client_msg_id: string
   created_at: string
+  /** Set when the patient edited the text (allowed for 1 minute after sending). */
+  edited_at: string | null
+  /** Set when the patient deleted it (1 minute); body and file are gone, the chat shows "Bu xabar oʻchirildi". */
+  deleted_at: string | null
 }
+
+/** The patient may edit (text) or delete (any kind) their own message for this long after sending. */
+export const AMEND_WINDOW_MS = 60_000
 
 export interface Payment {
   id: string
@@ -271,7 +278,9 @@ export interface RegistryFilter {
 export type ServerEvent =
   | { type: 'sync' }
   | { type: 'message.new'; consultation_id: string; seq: number }
-  | { type: 'message.read'; consultation_id: string }
+  | { type: 'message.read'; consultation_id: string; /** the reader's last read seq, when the server says it */ read_seq?: number; /** who read; the server only tells the other side, so it may be missing */ by?: 'patient' | 'doctor' }
+  | { type: 'message.updated'; consultation_id: string; message_id?: number }
+  | { type: 'message.deleted'; consultation_id: string; message_id?: number }
   | { type: 'consultation.status'; consultation_id: string }
   | { type: 'notification.new' }
   | { type: 'payment.status'; payment_id: string }
