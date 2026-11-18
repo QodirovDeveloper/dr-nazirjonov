@@ -141,7 +141,7 @@ export function Bubble({ m, pending, out, read, who, record, onRetry, amend, cid
   const fresh = (!!pending && !fail) || (!out && Date.now() - Date.parse(at) < 15_000)
   const tick = pending ? (fail ? (pending.reason === 'offline' ? 'Internet yoʻq · yuborilmadi' : 'yuborilmadi') : <><Icon name="clock" size="xs" />yuborilmoqda</>)
     : out ? (read
-      ? <span className="tk rd" title="Oʻqildi" aria-label="Oʻqildi"><Icon name="checks" /></span>
+      ? <span className="tk seen" title="Oʻqildi" aria-label="Oʻqildi"><Icon name="checks" /></span>
       : <span className="tk" title="Yetkazildi, hali oʻqilmagan" aria-label="Yetkazildi"><Icon name="check" /></span>) : null
   return (
     <div className={`bubw ${out ? 'out' : 'in'}`}>

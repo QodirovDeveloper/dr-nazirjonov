@@ -878,8 +878,8 @@
   .bub.gone{background:transparent!important;color:var(--ink-3)!important;box-shadow:inset 0 0 0 1.5px var(--line)!important;font-style:italic}
   .gone-t{display:inline-flex;align-items:center;gap:6px;font-size:14.5px}
   .bub .tm .edt{font-style:italic;margin-right:2px}
-  .tk{display:inline-flex}
-  .bub.out .tk.rd{color:var(--signal-soft,#8fd3ff);opacity:1}
+  .tk{display:inline-flex;align-items:center;background:none;box-shadow:none;border-radius:0}
+  .bub.out .tk.seen{color:var(--signal-soft,#8fd3ff);opacity:1}
   .msgprev{padding:12px 14px;border-radius:14px;background:var(--surface-2);font-size:15px;line-height:1.42;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
   .msgprev.file{display:flex;align-items:center;gap:8px}
   .li.dgr b{color:var(--danger)}
