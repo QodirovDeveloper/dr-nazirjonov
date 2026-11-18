@@ -188,7 +188,7 @@ async function deliver(cid: string, item: Pending) {
     /* a voice note arrives with a draft description (name, length) but no server id: it still has to be uploaded */
     let file = item.file?.id ? item.file : undefined
     if (!file && item.local) {
-      file = await api.files.upload(item.local)
+      file = await api.files.upload(item.local, cid)
       if (item.kind === 'voice' && item.file?.duration_s) file.duration_s = item.file.duration_s
       useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? { ...p, file } : p) } }))
     }

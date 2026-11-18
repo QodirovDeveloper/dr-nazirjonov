@@ -165,8 +165,11 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
     remove: async (cid, mid) => { await del(`/consultations/${cid}/messages/${mid}/`); return { ok: true } },
   },
   files: {
-    upload: async (file: File) => {
-      const fd = new FormData(); fd.append('file', file)
+    /** POST /files/ — multipart with both required fields: `file` and `consultation_id` (without it the server answers 422). */
+    upload: async (file: File, consultationId: string) => {
+      const fd = new FormData()
+      fd.append('consultation_id', consultationId)
+      fd.append('file', file)
       const f = (await http.post<FileOut>('/files/', fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data
       blobUrls.set(f.id, URL.createObjectURL(file))
       return fileOf(f)

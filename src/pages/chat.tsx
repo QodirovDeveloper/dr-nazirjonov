@@ -129,7 +129,8 @@ export function Bubble({ m, pending, out, read, who, record, onRetry, amend, cid
   else if (kind === 'voice') inner = <Voice url={file?.url ?? (pending?.local ? URL.createObjectURL(pending.local) : undefined)} seconds={file?.duration_s ?? 0} out={out} seed={(m?.seq ?? 7) % 9} />
   else {
     const name = file?.name ?? pending?.local?.name ?? 'fayl'
-    const tag = /pdf/.test(file?.mime ?? pending?.local?.type ?? '') ? 'PDF' : /audio/.test(file?.mime ?? pending?.local?.type ?? '') ? 'AUDIO' : 'JPG'
+    const mime = file?.mime ?? pending?.local?.type ?? ''
+    const tag = /pdf/.test(mime) ? 'PDF' : /audio/.test(mime) ? 'AUDIO' : /png/.test(mime) ? 'PNG' : /webp/.test(mime) ? 'WEBP' : 'JPG'
     inner = (
       <a className="fmsg" href={file?.url} target="_blank" rel="noopener" onClick={e => { if (!file?.url) { e.preventDefault(); toast('Namuna fayl: ochib boʻlmaydi', 'info') } }} style={{ color: 'inherit', textDecoration: 'none' }}>
         <span className="fic">{tag}</span><span className="gr"><b>{name}</b><small>{bytes(file?.size ?? pending?.local?.size ?? 0)}</small></span>
@@ -247,7 +248,9 @@ function CameraDialog({ onClose, onShot, onFallback }: { onClose: () => void; on
 }
 
 /* ---------- composer: text, file, voice ---------- */
-const VOICE_TYPES = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus']
+/* The server takes voice as AAC/M4A or Ogg/Opus only (POST /files/). Chrome's plain "audio/mp4" records Opus inside
+   MP4, so AAC is asked for by name first; Firefox gives Ogg/Opus; Safari's "audio/mp4" is AAC. WebM is the last resort. */
+const VOICE_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/aac', 'audio/webm;codecs=opus']
 /** Follows the browser's online / offline state. */
 export function useOnline() {
   const [on, setOn] = useState(isOnline)
@@ -337,7 +340,7 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
   useEffect(() => () => { clearInterval(timer.current); if (rec.current?.state === 'recording') rec.current.stop() }, [])
   const sendVoice = () => {
     if (!clip) return
-    const ext = clip.blob.type.includes('ogg') ? 'ogg' : clip.blob.type.includes('mp4') ? 'm4a' : 'webm'
+    const ext = clip.blob.type.includes('ogg') ? 'ogg' : clip.blob.type.includes('mp4') ? 'm4a' : clip.blob.type.includes('aac') ? 'aac' : 'webm'
     const file = new File([clip.blob], `ovoz.${ext}`, { type: clip.blob.type.split(';')[0] })
     send(cid, { kind: 'voice', local: file, file: { id: '', name: file.name, mime: file.type, size: file.size, duration_s: clip.secs } })
     setClip(null); setMode('idle')

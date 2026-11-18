@@ -667,9 +667,11 @@ export const mock = {
     /** POST /files/ — JPEG, PNG, WEBP, PDF, AAC/M4A, Ogg/Opus; 25 MB. */
     /* Small files (voice notes, photos) are kept as data: URLs so they still open after a reload and in the other tab;
        a blob: link only lives as long as the page that made it. */
-    upload: async (file: File) => {
+    upload: async (file: File, consultationId: string) => {
       const url = file.size <= 1_500_000 ? await new Promise<string>(res => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => res(URL.createObjectURL(file)); r.readAsDataURL(file) }) : URL.createObjectURL(file)
       return call((): FileMeta => {
+        if (!consultationId) fail(422, 'validation_error', 'consultation_id kerak.')
+        access(consultationId)
         const type = file.type.split(';')[0]
         const ok = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'audio/aac', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/webm'].includes(type)
         if (!ok) fail(415, 'file_type', 'Bu turdagi fayl qabul qilinmaydi: rasm yoki PDF yuboring.')
