@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { create } from 'zustand'
 import { m as motion } from 'motion/react'
 import { specLabel, specialtyOf } from '../lib/specialty'
 import { useNavigate, useParams } from 'react-router'
@@ -11,7 +12,7 @@ import { POP_SPRING } from '../lib/motion'
 import { cap, chipOf, journey, stageOf } from '../lib/status'
 import { isOnline, toast, useData, visitOf, type Pending } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, TextArea, Wave } from '../ui/kit'
+import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, Wave } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { useConsultations } from './common'
 
@@ -67,29 +68,37 @@ export function RecordCard({ recordId, onOpen }: { recordId: string | null; onOp
   )
 }
 
-/* ---------- edit / delete window (the patient, 1 minute) ---------- */
-/** Whole seconds left in the 1-minute window; ticks once a second and stops at 0. */
-export function useSecondsLeft(createdAt: string | undefined, enabled: boolean) {
-  const left = () => (createdAt ? Math.max(0, Math.ceil((AMEND_WINDOW_MS - (Date.now() - Date.parse(createdAt))) / 1000)) : 0)
-  const [s, setS] = useState(left)
-  useEffect(() => {
-    if (!enabled) return
-    setS(left())
-    const t = setInterval(() => { const v = left(); setS(v); if (v <= 0) clearInterval(t) }, 1000)
-    return () => clearInterval(t)
-  }, [createdAt, enabled]) // eslint-disable-line react-hooks/exhaustive-deps
-  return enabled ? s : 0
+/* ---------- chat UI state shared by the thread and the composer ---------- */
+interface ChatUi {
+  /** The bubble whose action menu is open (message id), if any. */
+  menu: number | null
+  /** The patient's message being edited in the composer. */
+  editing: { cid: string; id: number; body: string } | null
+  openMenu: (id: number | null) => void
+  startEdit: (e: ChatUi['editing']) => void
 }
+export const useChatUi = create<ChatUi>(set => ({
+  menu: null, editing: null,
+  openMenu: menu => set({ menu }),
+  startEdit: editing => set({ editing, menu: null }),
+}))
+
+/** The patient may still change this message: not deleted, sent less than a minute ago (the server checks again). */
+const canAmend = (m: Message) => !m.deleted_at && Date.now() - Date.parse(m.created_at) < AMEND_WINDOW_MS
 
 /* ---------- one bubble ---------- */
 /** out: my own message (right side); read: the other side has read it (double tick); who: sender label above someone else's message.
- *  onAmend: given only for the patient's own messages; while the 1-minute window is open a tap or a long press opens the edit sheet. */
-export function Bubble({ m, pending, out, read, who, record, onRetry, onAmend }: {
-  m?: Message; pending?: Pending; out: boolean; read?: boolean; who?: string | null; record?: ReactNode; onRetry?: () => void; onAmend?: (m: Message) => void
+ *  amend + cid: the patient's own message in an open chat. Like popular chat apps, a tap (own text, first minute) or a long press /
+ *  right click opens a small menu next to the bubble: Tahrirlash (in the composer), Nusxa olish, Oʻchirish. */
+export function Bubble({ m, pending, out, read, who, record, onRetry, amend, cid }: {
+  m?: Message; pending?: Pending; out: boolean; read?: boolean; who?: string | null; record?: ReactNode; onRetry?: () => void; amend?: boolean; cid?: string
 }) {
   const kind = pending ? pending.kind : m!.kind
-  const left = useSecondsLeft(m?.created_at, !!m && !!onAmend && !m.deleted_at && kind !== 'record')
   const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const held = useRef(false)
+  const menu = useChatUi(s => (m ? s.menu === m.id : false))
+  const editing = useChatUi(s => (m ? s.editing?.id === m.id : false))
+  const openMenu = useChatUi(s => s.openMenu)
   if (kind === 'record') return <>{record}</>
   if (m?.deleted_at) {
     return (
@@ -99,12 +108,17 @@ export function Bubble({ m, pending, out, read, who, record, onRetry, onAmend }:
       </div>
     )
   }
-  const amend = left > 0 && m && onAmend ? () => onAmend(m) : undefined
-  const hold = amend ? {
-    onPointerDown: () => { clearTimeout(press.current); press.current = setTimeout(amend, 450) },
+  const own = !!m && !!amend && !!cid
+  const textMsg = kind === 'text' && !!m?.body
+  const hasMenu = !!m && (textMsg || (own && canAmend(m)))
+  const open = () => { if (m) openMenu(m.id) }
+  const hold = hasMenu ? {
+    onPointerDown: () => { held.current = false; clearTimeout(press.current); press.current = setTimeout(() => { held.current = true; open() }, 450) },
     onPointerUp: () => clearTimeout(press.current),
     onPointerLeave: () => clearTimeout(press.current),
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); open() },
+    /* A plain tap opens the menu only on the patient's own text in its first minute (it can be changed then). */
+    onClick: () => { if (held.current) { held.current = false; return } if (own && textMsg && m && canAmend(m)) open() },
   } : {}
   const file = pending ? pending.file : m!.file
   const body = pending ? pending.body : m!.body
@@ -130,63 +144,68 @@ export function Bubble({ m, pending, out, read, who, record, onRetry, onAmend }:
       ? <span className="tk rd" title="Oʻqildi" aria-label="Oʻqildi"><Icon name="checks" /></span>
       : <span className="tk" title="Yetkazildi, hali oʻqilmagan" aria-label="Yetkazildi"><Icon name="check" /></span>) : null
   return (
-    <>
-      <motion.div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}${amend ? ' can' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
+    <div className={`bubw ${out ? 'out' : 'in'}`}>
+      <motion.div className={`bub ${out ? 'out' : 'in'}${fail ? ' fail' : ''}${hasMenu ? ' can' : ''}${menu || editing ? ' sel' : ''}`} style={{ originX: out ? 1 : 0, originY: 1 }}
         initial={fresh ? { opacity: 0, y: 14, scale: 0.96 } : false} animate={{ opacity: 1, y: 0, scale: 1 }} transition={POP_SPRING}
-        onClick={amend && kind === 'text' ? amend : undefined} {...hold}
-        role={amend && kind === 'text' ? 'button' : undefined} tabIndex={amend && kind === 'text' ? 0 : undefined}
-        onKeyDown={amend && kind === 'text' ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); amend() } }) : undefined}>
+        {...hold} aria-haspopup={hasMenu ? 'menu' : undefined}
+        tabIndex={hasMenu ? 0 : undefined} onKeyDown={hasMenu ? (e => { if (e.key === 'Enter' || e.key === 'ContextMenu') { e.preventDefault(); open() } }) : undefined}>
         {who && !out && <span className="who">{who}</span>}
         {inner}
-        <span className="tm">{m?.edited_at && <span className="edt">Oʻzgartirildi ·</span>}{time(at)} {tick}</span>
+        <span className="tm">{m?.edited_at && <span className="edt">oʻzgartirildi</span>}{time(at)} {tick}</span>
         {fail && <button type="button" className="lnk xs" style={{ color: 'inherit', textDecoration: 'underline' }} onClick={onRetry}>Qayta yuborish</button>}
       </motion.div>
-      {amend && (
-        <button type="button" className="amend-hint" onClick={amend}>
-          <Icon name="pen" size="xs" />{kind === 'text' ? 'Xabarni tahrirlash uchun bosing' : 'Oʻchirish uchun bosing'} · <span className="tn">{left} s</span>
-        </button>
-      )}
-    </>
+      {menu && m && <MessageMenu m={m} cid={cid} own={own} />}
+    </div>
   )
 }
 
-/* ---------- the patient's edit / delete sheet (1 minute after sending) ---------- */
-export function MessageSheet({ cid, m, onClose }: { cid: string; m: Message; onClose: () => void }) {
-  const editMessage = useData(s => s.editMessage)
+/* ---------- the small action menu next to a bubble (no modal) ---------- */
+function MessageMenu({ m, cid, own }: { m: Message; cid?: string; own: boolean }) {
+  const openMenu = useChatUi(s => s.openMenu)
+  const startEdit = useChatUi(s => s.startEdit)
   const deleteMessage = useData(s => s.deleteMessage)
-  const left = useSecondsLeft(m.created_at, true)
-  const [mode, setMode] = useState<'menu' | 'edit' | 'delete'>('menu')
-  const [text, setText] = useState(m.body ?? '')
+  const box = useRef<HTMLDivElement>(null)
+  const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const over = left <= 0
-  const run = async (fn: () => Promise<void>, done: string) => {
-    setBusy(true); setErr(null)
-    try { await fn(); toast(done); onClose() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
+  const [up, setUp] = useState(true)
+  const close = () => openMenu(null)
+  useLayoutEffect(() => {
+    /* Open above the bubble, or below it when there is no room above (the first messages on screen). */
+    const el = box.current
+    const scroller = el?.closest('.main, .gr, .thread')?.getBoundingClientRect()
+    const bub = el?.parentElement?.getBoundingClientRect()
+    if (bub && scroller) setUp(bub.top - scroller.top > 190)
+  }, [])
+  useEffect(() => {
+    const away = (e: PointerEvent) => { if (!box.current?.parentElement?.contains(e.target as Node)) close() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('pointerdown', away); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const live = own && !!cid && canAmend(m)
+  const copy = () => {
+    const t = m.body ?? ''
+    try { navigator.clipboard.writeText(t).then(() => toast('Nusxalandi'), () => toast('Nusxalab boʻlmadi', 'bad')) } catch { toast('Nusxalab boʻlmadi', 'bad') }
+    close()
   }
-  const save = () => { const t = text.trim(); if (!t || t === m.body) { onClose(); return } void run(() => editMessage(cid, m.id, t), 'Xabar oʻzgartirildi') }
-  const preview = m.kind === 'text' ? m.body : m.kind === 'voice' ? 'Ovozli xabar' : (m.file?.name ?? 'Fayl')
-  const foot = over ? <Button kind="sec" onClick={onClose}>Yopish</Button>
-    : mode === 'edit' ? <><Button kind="sec" disabled={busy} onClick={() => { setMode('menu'); setErr(null) }}>Bekor qilish</Button><Button loading={busy} disabled={!text.trim()} onClick={save}>Saqlash</Button></>
-    : mode === 'delete' ? <><Button kind="sec" disabled={busy} onClick={() => { setMode('menu'); setErr(null) }}>Bekor qilish</Button><Button kind="dg" loading={busy} onClick={() => run(() => deleteMessage(cid, m.id), 'Xabar oʻchirildi')}>Oʻchirish</Button></>
-    : undefined
+  const remove = async () => {
+    if (!cid) return
+    setBusy(true)
+    try { await deleteMessage(cid, m.id); close() }
+    catch (e) { toast(errorText(e), 'bad'); close() }
+    finally { setBusy(false) }
+  }
   return (
-    <Overlay title={mode === 'edit' ? 'Xabarni tahrirlash' : mode === 'delete' ? 'Xabar oʻchirilsinmi?' : 'Xabar'} onClose={onClose} foot={foot} width={420}>
-      {over
-        ? <Note tone="warn" icon="lock">1 daqiqa oʻtdi: endi bu xabar tibbiy hujjatning bir qismi va uni oʻzgartirib boʻlmaydi.</Note>
-        : <p className="xs mu rw g6"><Icon name="clock" size="xs" /><span>Yana <b className="tn">{left}</b> soniya ichida oʻzgartirish mumkin.</span></p>}
-      {mode === 'edit' && !over
-        ? <TextArea label="Matn" value={text} onChange={setText} maxLength={4000} rows={4} />
-        : <div className={`msgprev${m.kind !== 'text' ? ' file' : ''}`}>{m.kind !== 'text' && <Icon name={m.kind === 'voice' ? 'mic' : 'file'} size="s" />}<span>{preview}</span></div>}
-      {mode === 'delete' && !over && <p className="sm mu">Suhbatda uning oʻrnida «Bu xabar oʻchirildi» yozuvi qoladi.</p>}
-      {mode === 'menu' && !over && (
-        <div className="st">
-          {m.kind === 'text' && <button type="button" className="li" onClick={() => setMode('edit')}><span className="lic"><Icon name="pen" /></span><span className="gr st g4"><b>Tahrirlash</b><span className="sm mu">Matnni tuzating, yonida «Oʻzgartirildi» chiqadi</span></span></button>}
-          <button type="button" className="li dgr" onClick={() => setMode('delete')}><span className="lic"><Icon name="trash" /></span><span className="gr st g4"><b>Oʻchirish</b><span className="sm mu">Shifokor ham «Bu xabar oʻchirildi» deb koʻradi</span></span></button>
-        </div>
+    <div ref={box} className={`menu bmenu ${up ? 'up' : 'down'}`} role="menu" aria-label="Xabar amallari">
+      {live && m.kind === 'text' && (
+        <button type="button" role="menuitem" onClick={() => startEdit({ cid: cid!, id: m.id, body: m.body ?? '' })}><Icon name="pen" size="s" />Tahrirlash</button>
       )}
-      {err && <Note tone="bad" icon="alert">{err}</Note>}
-    </Overlay>
+      {m.kind === 'text' && m.body && <button type="button" role="menuitem" onClick={copy}><Icon name="copy" size="s" />Nusxa olish</button>}
+      {live && (sure
+        ? <button type="button" role="menuitem" className="dgr" disabled={busy} onClick={remove}><Icon name="trash" size="s" />{busy ? 'Oʻchirilmoqda…' : 'Ha, oʻchirilsin'}</button>
+        : <button type="button" role="menuitem" className="dgr" onClick={() => setSure(true)}><Icon name="trash" size="s" />Oʻchirish</button>)}
+      {live && <span className="bmenu-note">1 daqiqa ichida oʻzgartirish mumkin</span>}
+    </div>
   )
 }
 
@@ -260,6 +279,36 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
   const fileInput = useRef<HTMLInputElement>(null)
   const secRef = useRef(0)
   const sendText = () => { const t = text.trim(); if (!t) return; setText(''); send(cid, { kind: 'text', body: t }) }
+  /* Editing a sent message happens right here, like in popular chat apps: the text moves into the field,
+     a bar above shows what is being edited, the send button saves. The draft typed before comes back afterwards. */
+  const editing = useChatUi(s => (s.editing?.cid === cid ? s.editing : null))
+  const startEdit = useChatUi(s => s.startEdit)
+  const editMessage = useData(s => s.editMessage)
+  const draft = useRef('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (!editing) return
+    draft.current = text
+    setText(editing.body)
+    requestAnimationFrame(() => { const el = field.current; if (el) { grow(el); el.focus(); el.setSelectionRange(el.value.length, el.value.length) } })
+  }, [editing?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const stopEdit = (keep?: string) => { startEdit(null); setText(keep ?? draft.current); draft.current = ''; requestAnimationFrame(() => grow(field.current)) }
+  useEffect(() => {
+    if (!editing) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') stopEdit() }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [editing?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const saveEdit = async () => {
+    if (!editing) return
+    const t = text.trim()
+    if (!t || t === editing.body.trim()) { stopEdit(); return }
+    if (!isOnline()) { toast('Internet yoʻq: oʻzgarish saqlanmadi', 'bad'); return }
+    setSaving(true)
+    try { await editMessage(cid, editing.id, t); stopEdit() }
+    catch (e) { toast(errorText(e), 'bad'); stopEdit(t) }
+    finally { setSaving(false) }
+  }
   const start = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -344,27 +393,34 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
   )
   /* The field grows with the text up to about five lines, then scrolls. */
   const grow = (el: HTMLTextAreaElement | null) => { if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 132)}px` }
-  const submit = () => { sendText(); requestAnimationFrame(() => grow(field.current)) }
+  const submit = () => { if (editing) { void saveEdit(); return } sendText(); requestAnimationFrame(() => grow(field.current)) }
   /* Enter sends on a keyboard; on touch screens Enter makes a new line and the send button sends. Shift+Enter: new line. */
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   const hasText = !!text.trim()
   return (
     <>
       {!online && <div className="offbar" role="status"><Icon name="wifi" size="xs" />Internet yoʻq — xabarlar yuborilmaydi. Ulanish tiklangach qayta yuboring.</div>}
-      {online && tip && (
+      {editing && (
+        <div className="editbar" role="status">
+          <Icon name="pen" size="s" />
+          <div className="gr"><b>Xabarni tahrirlash</b><span className="ell">{editing.body}</span></div>
+          <button type="button" className="tipx" aria-label="Tahrirlashni bekor qilish" onClick={() => stopEdit()}><Icon name="x" size="s" /></button>
+        </div>
+      )}
+      {!editing && online && tip && (
         <div className="vhint tip"><Icon name="pen" size="xs" /><span className="gr">Yuborgan xabaringizni <b>1 daqiqa</b> ichida tahrirlash yoki oʻchirish mumkin — xabar ustiga bosing.</span>
           <button type="button" className="tipx" aria-label="Yopish" onClick={hideTip}><Icon name="x" size="xs" /></button></div>
       )}
-      {online && !tip && !text && <div className="vhint"><Icon name="mic" size="xs" /> Gapirish qulayroqmi? Mikrofonni bosing.</div>}
-      <form className={`comp${hasText ? ' typing' : ''}`} onSubmit={e => { e.preventDefault(); submit() }}>
-        <IconButton icon="clip" label="Fayl biriktirish" onClick={() => setAttach(true)} />
+      {!editing && online && !tip && !text && <div className="vhint"><Icon name="mic" size="xs" /> Gapirish qulayroqmi? Mikrofonni bosing.</div>}
+      <form className={`comp${hasText ? ' typing' : ''}${editing ? ' editing' : ''}`} onSubmit={e => { e.preventDefault(); submit() }}>
+        {!editing && <IconButton icon="clip" label="Fayl biriktirish" onClick={() => setAttach(true)} />}
         <label className="in">
-          <textarea ref={field} rows={1} value={text} placeholder="Xabar yozing…" aria-label="Xabar" maxLength={4000} enterKeyHint={coarse ? 'enter' : 'send'}
+          <textarea ref={field} rows={1} value={text} placeholder={editing ? 'Yangi matn…' : 'Xabar yozing…'} aria-label={editing ? 'Tahrirlanayotgan xabar' : 'Xabar'} maxLength={4000} enterKeyHint={coarse ? 'enter' : 'send'}
             onChange={e => { setText(e.target.value); grow(e.target) }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
         </label>
-        {!hasText && <button type="button" className="mic" aria-label="Ovozli xabar" onClick={start}><Icon name="mic" /></button>}
-        <button type="submit" className="snd" aria-label="Yuborish" disabled={!hasText}><Icon name="send" /></button>
+        {!hasText && !editing && <button type="button" className="mic" aria-label="Ovozli xabar" onClick={start}><Icon name="mic" /></button>}
+        <button type="submit" className="snd" aria-label={editing ? 'Saqlash' : 'Yuborish'} disabled={!hasText || saving}><Icon name={editing ? 'check' : 'send'} /></button>
       </form>
       {picker}
       {dialogs}
@@ -385,7 +441,6 @@ export function Chat() {
   const loadMessages = useData(s => s.loadMessages)
   const retry = useData(s => s.retry)
   const [info, setInfo] = useState(false)
-  const [sheet, setSheet] = useState<Message | null>(null)
   const peerRead = useData(s => s.peerRead[id] ?? 0)
   const scroller = useRef<HTMLDivElement>(null)
   const c = list?.find(x => x.id === id) ?? null
@@ -432,7 +487,7 @@ export function Chat() {
         if (dl !== day) { day = dl; items.push(<span key={'d' + m.seq} className="dayc">{dl}</span>) }
         const mine = m.sender_type === 'patient'
         items.push(<Bubble key={m.seq} m={m} out={mine} read={m.seq <= Math.max(c.peer_read_seq, peerRead)} who={who(m)} record={record}
-          onAmend={mine && chatOpen ? setSheet : undefined} />)
+          amend={mine && chatOpen} cid={c.id} />)
       })
       outbox.forEach(p => items.push(<Bubble key={p.client_msg_id} pending={p} out onRetry={() => retry(id, p.client_msg_id)} />))
       thread = (
@@ -447,7 +502,6 @@ export function Chat() {
     ? <div className="rofoot"><Icon name="check" size="s" /><span>Konsultatsiya yakunlandi, suhbat faqat oʻqish uchun. Keyingi savollar — klinikadagi qayta koʻrikda.</span></div>
     : <Composer cid={c.id} amend />
   const stepText = ({ queue: '3/5 · Navbatda', chat: '3/5 · Shifokor bilan suhbat', ref: `4/5 · ${spec ? cap(spec.specialty) : 'Mutaxassis'} bilan suhbat`, done: '5/5 · Xulosa tayyor', clinic: '5/5 · Xulosa tayyor' } as Record<string, string>)[stage] ?? ''
-  const sheetDialog = sheet && <MessageSheet cid={c.id} m={sheet} onClose={() => setSheet(null)} />
   const infoDialog = info && (
     <Overlay title="Konsultatsiya" onClose={() => setInfo(false)}>
       <div className="rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} size="lg" /><div><b className="h3">{name}</b><div className="sm mu">{d && specLabel(d.specialty)}</div></div></div>
@@ -470,7 +524,6 @@ export function Chat() {
         {strip}
         {blocked ?? thread}
         {infoDialog}
-        {sheetDialog}
       </Shell>
     )
   }
@@ -487,7 +540,6 @@ export function Chat() {
         <aside className="chside st g16"><span className="lbl">Yoʻl</span><JourneyV nodes={nodes} /></aside>
       </div>
       {infoDialog}
-      {sheetDialog}
     </Shell>
   )
 }

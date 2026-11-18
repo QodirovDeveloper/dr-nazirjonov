@@ -7,7 +7,7 @@ const START = new Set(['/', '/login', '/doctor'])
 
 /**
  * Android back button inside the app, in this order:
- * 1. an open dialog, sheet or menu closes (they all close on Escape);
+ * 1. an open dialog, sheet or menu closes, or message editing stops (they all close on Escape);
  * 2. otherwise the previous page opens;
  * 3. on a start page, or with no page to go back to, the app goes to the background.
  * Renders nothing; does nothing on the web.
@@ -24,7 +24,7 @@ export function BackButton({ home }: { home: string }) {
     let alive = true
     import('@capacitor/app').then(({ App }) => {
       const handle = App.addListener('backButton', () => {
-        if (document.querySelector('.ovl, .menu')) {
+        if (document.querySelector('.ovl, .menu, .editbar')) {
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
           return
         }
