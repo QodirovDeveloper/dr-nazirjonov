@@ -23,10 +23,11 @@ export function useObjectUrl(f: Blob | null | undefined): string | undefined {
 }
 
 /** Progress circle: pct 0–100, or null for "working, size unknown". */
+/* "pring", not "ring": Tailwind has its own .ring utility (a 1px box-shadow), which drew a square around the circle. */
 export function Ring({ pct, size = 40 }: { pct: number | null; size?: number }) {
   const r = 15.5, len = 2 * Math.PI * r
   return (
-    <span className={`ring${pct == null ? ' spin' : ''}`} style={{ width: size, height: size }} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+    <span className={`pring${pct == null ? ' spin' : ''}`} style={{ width: size, height: size }} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
       <svg viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r={r} className="rt" />
         <circle cx="18" cy="18" r={r} className="rv" strokeDasharray={len} strokeDashoffset={pct == null ? len * 0.7 : len * (1 - Math.max(4, pct) / 100)} />

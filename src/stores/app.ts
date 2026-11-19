@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { api, errorCode, errorText, onServerEvent, onSessionExpired } from '../api'
 import type { AdminMe, AppNotification, Consultation, DoctorMe, FileMeta, Message, Patient, RegisterInput } from '../api/types'
 import { clearFiles, rememberLocal } from '../lib/files'
+import { notifyMessage } from '../lib/notify'
 
 /* ---------- session: a patient, a doctor or the clinic admin ---------- */
 export type Role = 'patient' | 'doctor' | 'admin'
@@ -196,6 +197,11 @@ async function readMessages(cid: string) {
       bySeq.set(m.seq, secs && m.file ? { ...m, file: { ...m.file, duration_s: secs } } : m)
     }
     const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+    /* new messages from the other side found by a re-read (a missed event, a reconnect): a phone notification for the newest */
+    const top = have.length ? have[have.length - 1].seq : 0
+    const { role } = useAuth.getState()
+    const peer = have.length && (role === 'patient' || role === 'doctor') ? merged.filter(m => m.seq > top && m.sender_type !== role && !m.deleted_at).pop() : undefined
+    if (peer) void notifyMessage(cid, peer.seq, peer.sender_name, role === 'patient' ? `/consultations/${cid}/chat` : `/doctor/c/${cid}`)
     /* nothing changed: keep the same array, so the thread does not re-render on every poll */
     const same = merged.length === have.length && merged.every((m, i) => sameMessage(m, have[i]))
     const outbox = (get().outbox[cid] ?? []).filter(p => !merged.some(m => m.client_msg_id === p.client_msg_id))
@@ -261,10 +267,24 @@ onServerEvent(e => {
   if (e.type === 'sync') { if (patient) d.loadConsultations(); d.loadUnread(); if (d.notifications) d.loadNotifications(); Object.keys(d.messages).forEach(id => d.loadMessages(id)); return }
   if (patient && (e.type === 'consultation.status' || e.type === 'payment.status' || e.type === 'message.read')) d.loadConsultations()
   if (e.type === 'message.new') { if (patient) d.loadConsultations(); if (d.messages[e.consultation_id]) d.loadMessages(e.consultation_id) }
+  if (e.type === 'message.new') void notifyNew(e.consultation_id, e.seq, patient ? 'patient' : 'doctor')
   if ((e.type === 'message.updated' || e.type === 'message.deleted') && d.messages[e.consultation_id]) d.loadMessages(e.consultation_id)
   if (e.type === 'message.read' && e.read_seq != null && e.by !== role) d.notePeerRead(e.consultation_id, e.read_seq)
   if (e.type === 'notification.new') { d.loadUnread(); if (d.notifications) d.loadNotifications() }
 })
+
+/* A phone notification for the other side's new message (lib/notify.ts decides whether it may show). The event has
+   only the number, so the message itself is read for its sender: one's own message from another device stays quiet. */
+async function notifyNew(cid: string, seq: number, me: 'patient' | 'doctor') {
+  try {
+    /* an event without a number: the newest message after the ones already on screen */
+    const have = useData.getState().messages[cid]
+    const fresh = await api.messages.list(cid, seq ? seq - 1 : have?.length ? have[have.length - 1].seq : 0)
+    const m = seq ? fresh.find(x => x.seq === seq) : fresh[fresh.length - 1]
+    if (!m || m.sender_type === me || m.deleted_at) return
+    void notifyMessage(cid, m.seq, m.sender_name, me === 'patient' ? `/consultations/${cid}/chat` : `/doctor/c/${cid}`)
+  } catch { /* no notification this time */ }
+}
 
 /* ---------- derived ---------- */
 const ACTIVE = ['pending_payment', 'paid', 'in_progress']

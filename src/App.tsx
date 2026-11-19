@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { BackButton } from './lib/BackButton'
+import { NotifyTaps } from './lib/notify'
 import { useDevice } from './lib/device'
 import { IS_APP } from './lib/platform'
 import { useTheme } from './lib/theme'
@@ -78,6 +79,7 @@ export default function App() {
   return (
     <div className={`viewport ${dc}${theme === 'dark' ? ' dark' : ''}`}>
       <IconSprite />
+      <NotifyTaps />
       <BackButton home={status === 'in' && role ? HOME[role] : '/login'} />
       {status === 'unknown' ? null : (
         <Routes>

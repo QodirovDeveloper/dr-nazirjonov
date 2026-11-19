@@ -3,6 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, errorText, IS_MOCK } from '../api'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
+import { askNotify, useNotifyPerm } from '../lib/notify'
+import { IS_APP } from '../lib/platform'
 import { birthText, date, initials, longDate, parseBirth, phone as fmtPhone, som, time, weekday } from '../lib/format'
 import { CHIP, CLINIC_PHONE } from '../lib/status'
 import { specialtyOf } from '../lib/specialty'
@@ -13,16 +15,15 @@ import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Face, F
 import { Overlay } from '../ui/Overlay'
 import { notifView, useConsultations, useOnlineService } from './common'
 
-const pushState = () => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
 
 export function PushPrompt() {
   const dc = useDevice()
   const nav = useNavigate()
   const [help, setHelp] = useState(false)
   const enable = async () => {
-    if (typeof Notification === 'undefined') { toast('Bu brauzer bildirishnomani qoʻllamaydi', 'bad'); return }
-    const r = await Notification.requestPermission()
-    if (r === 'granted') { toast('Bildirishnomalar yoqildi'); nav('/') } else toast('Ruxsat berilmadi: brauzer sozlamalaridan yoqing', 'bad')
+    const r = await askNotify()
+    if (r === 'unsupported') { toast('Bu brauzer bildirishnomani qoʻllamaydi', 'bad'); return }
+    if (r === 'granted') { toast('Bildirishnomalar yoqildi'); nav('/') } else toast(IS_APP ? 'Ruxsat berilmadi: telefon sozlamalaridan yoqing' : 'Ruxsat berilmadi: brauzer sozlamalaridan yoqing', 'bad')
   }
   return (
     <Shell noTab back="/" title="Bildirishnomalar">
@@ -95,7 +96,7 @@ export function Notifications() {
     if (unread) { await api.notifications.read(id).catch(() => undefined); load(); loadUnread() }
     nav(go)
   }
-  const perm = pushState()
+  const perm = useNotifyPerm()
   let rows
   if (err && !items) rows = <ErrorBlock text={err} onRetry={load} />
   else if (!items) rows = <Skeleton rows={4} />
@@ -118,7 +119,7 @@ export function Notifications() {
     <Shell back={dc === 'ph' ? '/' : undefined} title="Bildirishnomalar">
       <div className="st g16" style={dc === 'ph' ? { padding: '4px 18px 24px' } : { padding: '32px 40px', maxWidth: 820, margin: '0 auto' }}>
         {dc !== 'ph' && <h1 className="h1">Bildirishnomalar</h1>}
-        {perm !== 'granted' && <div className="note warn"><Icon name="bell" size="s" /><span className="gr">Bildirishnomalar oʻchirilgan. Shifokor javobini kechikib bilasiz.</span><Button kind="sec" size="xs" onClick={() => nav('/push')}>Yoqish</Button></div>}
+        {perm && perm !== 'granted' && <div className="note warn"><Icon name="bell" size="s" /><span className="gr">Bildirishnomalar oʻchirilgan. Shifokor javobini kechikib bilasiz.</span><Button kind="sec" size="xs" onClick={() => nav('/push')}>Yoqish</Button></div>}
         {rows}
         <p className="xs mu2">Telefon ekranidagi bildirishnomada tibbiy maʼlumot koʻrsatilmaydi.</p>
       </div>
@@ -198,7 +199,7 @@ export function Profile() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   if (!me) return <Shell title="Profil"><div className="padx"><Skeleton /></div></Shell>
-  const perm = pushState()
+  const perm = useNotifyPerm()
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) } }
   const close = () => { setDlg(null); setErr(null) }
   const cur = currentConsultation(list)
