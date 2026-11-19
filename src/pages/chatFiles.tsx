@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom'
 import type { FileMeta } from '../api/types'
 import { bytes } from '../lib/format'
 import { isImage, isPdf, loadFile, saveFile, useFile } from '../lib/files'
+import { openWithApp } from '../lib/openWith'
+import { IS_APP } from '../lib/platform'
 import { Icon } from '../ui/Icon'
 
 /** An object URL for a file the user picked (preview while it uploads); revoked when it is no longer shown. */
@@ -58,6 +60,8 @@ export function FileBody({ file, local, sending, progress }: { file?: FileMeta |
   const [ratio, setRatio] = useState(() => (saved && ratios.get(saved.id)) || 4 / 3)
   const press = usePress()
   const show = (u: string) => {
+    /* In the Android app a PDF or document goes to another app ("Open with": PDF viewer, Drive, WPS…) */
+    if (!image && IS_APP) { void openWithApp(u, name, mime, saved?.id); return }
     /* phones have no PDF viewer inside a page: they save it and open it with the phone's own viewer */
     if (!image && (coarse() || !isPdf(mime))) saveFile(u, name)
     else setView(u)
@@ -130,7 +134,9 @@ export function FileViewer({ url, name, mime, onClose }: { url: string; name: st
     <div className="viewer" role="dialog" aria-modal="true" aria-label={name} onClick={away}>
       <div className="vbar">
         <span className="vname">{name}</span>
-        <button type="button" className="vbtn" onClick={() => saveFile(url, name)} aria-label="Yuklab olish" title="Yuklab olish"><Icon name="down" /></button>
+        {/* In the app a blob download does nothing: "Boshqa ilovada ochish" hands the file to the gallery, an editor… */}
+        <button type="button" className="vbtn" onClick={() => (IS_APP ? void openWithApp(url, name, mime) : saveFile(url, name))}
+          aria-label={IS_APP ? 'Boshqa ilovada ochish' : 'Yuklab olish'} title={IS_APP ? 'Boshqa ilovada ochish' : 'Yuklab olish'}><Icon name={IS_APP ? 'out' : 'down'} /></button>
         <button type="button" className="vbtn" ref={closeBtn} onClick={onClose} aria-label="Yopish" title="Yopish"><Icon name="x" /></button>
       </div>
       <div className="vbody" onClick={away}>
