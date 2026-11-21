@@ -7,9 +7,12 @@ import type {
   AdminDoctor, AdminDoctorInput, AdminMe, AdminPatient, AdminPayment, AdminService, AdminServicePatch, ApiError, AppNotification, CasePatient, Consultation, ConsultationStatus, Doctor, DoctorCase, DoctorMe, DoctorQueue,
   FileMeta, MedicalRecord, Message, Outcome, Patient, Payment, PaymentProvider, RecordDraft, RecordVersion,
   RegisterInput, RegistryEntry, RegistryFilter, ReportSummary, ResetCode, Service, ServerEvent, Session,
+  AdminVideo, AdminVideoSection, Playback, VideoInput, VideoItem, VideoPatch, VideoSection, VideoSectionDetail, VideoSectionInput, VideoStatus,
 } from '../types'
-import { AMEND_WINDOW_MS } from '../types'
+import { AMEND_WINDOW_MS, VIDEO_MAX_BYTES } from '../types'
 import { loginStore } from '../../lib/platform'
+import { MOCK_RENDITIONS, mockMasterUrl, mockSeconds, mockStreamLoader, mockTusStack, type StreamLoaderClass, type StreamVerdict, type TusCall, type TusReply } from './stream'
+import type { HttpStack } from 'tus-js-client'
 
 const LS_DB = 'drn-mock-db-v3'
 const SS_TOKEN = 'drn-session'
@@ -48,6 +51,18 @@ interface ConsultationRow {
 }
 interface PaymentRow extends Payment { provider_active: boolean; complete_due: number | null; created_at?: string; cancelled_at?: string | null }
 interface NotificationRow extends AppNotification { account: string }
+/* video lessons: sections, videos (with the mock's transcode clock), watch sessions and tus uploads */
+type VideoSectionRow = Omit<AdminVideoSection, 'video_count'>
+interface VideoRow extends AdminVideo {
+  /** when the upload finished or reprocess was asked: queued for a moment, then "transcoding" */
+  queued_at?: number | null
+  processing_at?: number | null
+  /** the uploaded file's length, read on the device (mock only) */
+  probed_seconds?: number | null
+}
+/** One device watching: the stream token, its end, and the last request seen (the two-device rule counts recent ones). */
+interface StreamRow { account: string; device: string; video_id: string; token: string; expires_at: number; seen_at: number }
+interface UploadRow { id: string; video_id: string; length: number; offset: number; created_at: number; probed_seconds: number | null }
 interface DB {
   v: 3
   services: ServiceRow[]
@@ -64,6 +79,10 @@ interface DB {
   failed_logins: { phone: string; at: number }[]
   read_due: { consultation_id: string; seq: number; at: number }[]
   doctor_seen_at: number
+  video_sections: VideoSectionRow[]
+  videos: VideoRow[]
+  streams: StreamRow[]
+  uploads: UploadRow[]
 }
 
 const iso = (t: number) => new Date(t).toISOString()
@@ -81,6 +100,7 @@ function seed(): DB {
     admins: [{ id: 'adm-1', full_name: 'Klinika admini', phone: TEST_ADMIN.phone, password: TEST_ADMIN.password }],
     patients: [], doctors: DOCTOR_SEED.map(d => ({ ...d, password: 'parol1234', totp_enabled: false })), consultations: [], messages: [], payments: [],
     records: [], notifications: [], reg_counter: 131, next_msg_id: 1, failed_logins: [], read_due: [], doctor_seen_at: 0,
+    ...seedVideos(now),
   }
   /* sign-up dates spread over the last ~3 months, so the admin's "new patients" figure is not empty */
   const P = (id: string, full_name: string, phone: string, birth_date: string, gender: 'male' | 'female') =>
@@ -256,11 +276,60 @@ function seed(): DB {
   return db
 }
 
+/** Sample art for the seeded sections and lessons (an <img src>, like the server's open links). */
+function art(a: string, b: string, play: boolean) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`
+    + `<rect width="320" height="180" fill="url(#g)"/><circle cx="268" cy="30" r="78" fill="#fff" fill-opacity=".1"/><circle cx="34" cy="176" r="58" fill="#fff" fill-opacity=".08"/>`
+    + (play ? `<circle cx="160" cy="90" r="25" fill="#fff" fill-opacity=".92"/><path d="M153 77v26l21-13z" fill="${a}"/>` : '') + '</svg>'
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+}
+/** Video lessons: three open sections with ready lessons, a draft, a failed transcode, and one hidden section. */
+function seedVideos(now: number): Pick<DB, 'video_sections' | 'videos' | 'streams' | 'uploads'> {
+  const t = (daysAgo: number) => iso(now - daysAgo * DAY)
+  const S = (id: string, title: string, description: string, price: number, sort: number, active: boolean, image: string | null): VideoSectionRow =>
+    ({ id, title, description, image, price_tiyin: price, sort_order: sort, is_active: active, created_at: t(40 - sort), updated_at: t(10 - sort) })
+  let n = 0
+  const inSection: Record<string, number> = {}
+  const V = (sid: string, title: string, description: string | null, secs: number, thumb: string | null, o: Partial<VideoRow> = {}): VideoRow => {
+    const k = (inSection[sid] = (inSection[sid] ?? 0) + 1)
+    n++
+    return {
+      id: `vid-${sid}-${k}`, section_id: sid, title, description, thumbnail: thumb, status: 'ready', progress: 100, error: null, duration_seconds: mockSeconds(secs),
+      renditions: MOCK_RENDITIONS, source_size: Math.round(secs * 610_000), sort_order: k, is_published: true, attempts: 1,
+      created_at: t(30 - n), updated_at: t(20 - n), processed_at: t(20 - n), ...o,
+    }
+  }
+  return {
+    video_sections: [
+      S('vs-back', 'Bel va boʻyin ogʻrigʻi', 'Uyda bajariladigan mashqlar, toʻgʻri oʻtirish va yurish.', 4_900_000, 1, true, art('#123b68', '#2696e8', false)),
+      S('vs-head', 'Bosh ogʻrigʻi va uyqu', 'Migren, tarang bosh ogʻrigʻi va sogʻlom uyqu tartibi.', 4_900_000, 2, true, art('#1d55b3', '#49b9f5', false)),
+      S('vs-bp', 'Qon bosimi nazorati', 'Bosimni toʻgʻri oʻlchash va kundalik yuritish.', 0, 3, true, null),
+      S('vs-preg', 'Homiladorlik davrida mashqlar', 'Tayyorlanmoqda.', 4_900_000, 4, false, null),
+    ],
+    videos: [
+      V('vs-back', 'Boʻyin uchun 5 daqiqalik mashq', 'Kompyuterda ishlaydiganlar uchun: har soatda bir marta bajaring.', 312, art('#123b68', '#2696e8', true)),
+      V('vs-back', 'Bel ogʻrigʻida toʻgʻri oʻtirish', 'Stul, stol va ekran balandligini qanday sozlash kerak.', 428, null),
+      V('vs-back', 'Ertalabki choʻzilish mashqlari', 'Uygʻongandan keyin 10 daqiqa: bel va boʻyin uchun.', 604, art('#0f4c81', '#4c9bff', true)),
+      V('vs-back', 'Ogʻir yuk koʻtarish qoidalari', 'Belni asrash uchun oddiy qoidalar.', 360, null, { is_published: false }),
+      V('vs-back', 'Skolioz: kuzatuv va mashqlar', null, 0, null, { status: 'failed', progress: 0, duration_seconds: null, renditions: [], processed_at: null, error: 'Transkod xatosi: fayl oxirigacha oʻqilmadi.', source_size: 734_003_200 }),
+      V('vs-head', 'Bosh ogʻrigʻi kundaligini yuritish', 'Ogʻriq qachon, qayerda va nimadan keyin boshlanishini yozib boring.', 276, art('#1d55b3', '#49b9f5', true)),
+      V('vs-head', 'Uyqu gigiyenasi: 7 ta qoida', 'Uxlashdan oldingi 2 soat, xona va ekranlar.', 488, null),
+      V('vs-head', 'Migren: qachon shifokorga murojaat qilish kerak', 'Xavfli belgilar va kundalik tavsiyalar.', 352, art('#2a3f8f', '#7fb8ff', true)),
+      V('vs-bp', 'Bosimni uyda toʻgʻri oʻlchash', 'Manjet, qoʻl holati va oʻlchash vaqti.', 244, art('#0b5e4a', '#4cc38a', true)),
+      V('vs-bp', 'Tuz va bosim', 'Kundalik ovqatda tuzni qanday kamaytirish mumkin.', 400, null),
+      V('vs-preg', 'Kirish darsi', null, 0, null, { status: 'awaiting_upload', progress: 0, duration_seconds: null, renditions: [], source_size: null, processed_at: null, is_published: false, attempts: 0 }),
+    ],
+    streams: [],
+    uploads: [],
+  }
+}
+
 let db: DB = load()
 function load(): DB {
   try {
     const raw = localStorage.getItem(LS_DB)
-    if (raw) { const d = JSON.parse(raw) as DB; if (d && d.v === 3) return d }
+    /* a saved database from before the video lessons gets the sample lessons; everything else stays */
+    if (raw) { const d = JSON.parse(raw) as DB; if (d && d.v === 3) return d.video_sections ? d : { ...d, ...seedVideos(Date.now()) } }
   } catch { /* storage blocked: fall back to fresh data */ }
   const fresh = seed()
   try { localStorage.setItem(LS_DB, JSON.stringify(fresh)) } catch { /* private mode */ }
@@ -459,6 +528,27 @@ function tick() {
     }
     changed = true
   }
+  if (tickVideos(now)) changed = true
+  return changed
+}
+/** The transcoder: a finished upload waits in the queue a few seconds, then "processes" with progress, then is ready. */
+const QUEUE_MS = 3000
+const PROCESS_MS = 18_000
+function tickVideos(now: number) {
+  let changed = false
+  for (const v of db.videos ?? []) {
+    if (v.status === 'queued' && v.queued_at && now - v.queued_at >= QUEUE_MS) {
+      Object.assign(v, { status: 'processing', progress: 0, processing_at: now, updated_at: iso(now) }); changed = true
+    }
+    if (v.status === 'processing' && v.processing_at) {
+      const pct = Math.min(100, Math.floor(((now - v.processing_at) / PROCESS_MS) * 100))
+      if (pct >= 100) {
+        Object.assign(v, { status: 'ready', progress: 100, processing_at: null, queued_at: null, renditions: MOCK_RENDITIONS, processed_at: iso(now), updated_at: iso(now),
+          duration_seconds: mockSeconds(v.probed_seconds ?? 180 + Math.floor(Math.random() * 420)) })
+        changed = true
+      } else if (pct !== v.progress) { v.progress = pct; changed = true }
+    }
+  }
   return changed
 }
 setInterval(() => { db = load(); if (tick()) save() }, 1000)
@@ -508,6 +598,179 @@ function signRecord(c: ConsultationRow, d: DoctorRow, outcome: Outcome, followUp
   emit({ type: 'consultation.status', consultation_id: c.id })
   return { record_id: r.id, reg_number: c.reg_number, visit_at: visit?.scheduled_at ?? null }
 }
+
+/* ---------- video lessons ---------- */
+/** Two devices of one account may watch at once (VIDEO_MAX_CONCURRENT_STREAMS); a device counts while it asked for
+ *  something in the last STREAM_ACTIVE_MS. Stream tokens live STREAM_TTL_MS (short, so the player's renewal gets used). */
+const MAX_STREAMS = 2
+const STREAM_ACTIVE_MS = 30_000
+const STREAM_TTL_MS = 3 * MIN
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+const TOO_MANY = { code: 'too_many_streams', detail: 'Bu hisobdan bir vaqtda 2 ta qurilmada koʻrish mumkin.' }
+const masked = (p: string) => { const d = p.replace(/\D/g, '').replace(/^998/, ''); return `+998 ${d.slice(0, 2)} *** ${d.slice(5, 7)} ${d.slice(7, 9)}` }
+/** Anyone signed in and active may watch (no subscription yet); the admin also previews unpublished videos. */
+function viewer(): { account: string; mark: string; admin: boolean } {
+  const s = session()
+  if (s?.type === 'patient') { const p = me(); return { account: 'patient:' + p.id, mark: `${p.full_name} · ${masked(p.phone)}`, admin: false } }
+  if (s?.type === 'doctor') { const d = meDoctor(); return { account: 'doctor:' + d.id, mark: `${d.full_name} · ${masked(d.phone)}`, admin: false } }
+  if (s?.type === 'admin') { const a = meAdmin(); return { account: 'admin:' + a.id, mark: `${a.full_name} · ${masked(a.phone)}`, admin: true } }
+  return fail(401, 'not_authenticated', 'Avval tizimga kiring.')
+}
+/** This browser tab (or the installed app) as one "device" of the account. */
+function deviceId() {
+  const store = loginStore()
+  let id = store.getItem('drn-mock-device')
+  if (!id) { id = uid(); try { store.setItem('drn-mock-device', id) } catch { /* private mode */ } }
+  return id
+}
+const activeDevices = (account: string, now: number) =>
+  [...new Set(db.streams.filter(s => s.account === account && s.expires_at > now && now - s.seen_at < STREAM_ACTIVE_MS).map(s => s.device))]
+/** Every request to the mock stream: the token must be known and fresh; a device that went quiet while two others
+ *  started watching gets 409 too_many_streams on its next segment, like on the real server. */
+function streamVerdict(videoId: string, token: string): StreamVerdict {
+  db = load()
+  const now = Date.now()
+  const s = token ? db.streams.find(x => x.token === token) : undefined
+  if (!s) return { status: 401, code: 'not_authenticated', detail: 'Stream tokeni notoʻgʻri.' }
+  if (s.video_id !== videoId) return { status: 403, code: 'forbidden', detail: 'Bu token boshqa video uchun.' }
+  if (s.expires_at <= now) return { status: 403, code: 'stream_token_expired', detail: 'Stream tokeni eskirgan.' }
+  if (now - s.seen_at >= STREAM_ACTIVE_MS && activeDevices(s.account, now).filter(d => d !== s.device).length >= MAX_STREAMS) return { status: 409, ...TOO_MANY }
+  s.seen_at = now
+  save()
+  const v = db.videos.find(x => x.id === videoId)
+  return { status: 200, seconds: v?.duration_seconds ?? 60 }
+}
+const bySort = <T extends { sort_order: number; created_at: string }>(a: T, b: T) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)
+const watchable = (sid: string) => db.videos.filter(v => v.section_id === sid && v.status === 'ready' && v.is_published).sort(bySort)
+const sectionOut = (s: VideoSectionRow): VideoSection => ({ id: s.id, title: s.title, description: s.description, image: s.image, price_tiyin: s.price_tiyin, video_count: watchable(s.id).length })
+const adminSectionOut = (s: VideoSectionRow): AdminVideoSection => ({ ...s, video_count: db.videos.filter(v => v.section_id === s.id).length })
+const itemOut = (v: VideoRow): VideoItem => ({ id: v.id, title: v.title, description: v.description, thumbnail: v.thumbnail, duration_seconds: v.duration_seconds })
+function videoOut(v: VideoRow): AdminVideo {
+  const { queued_at: _q, processing_at: _p, probed_seconds: _s, ...out } = v; void _q; void _p; void _s
+  return { ...out, renditions: [...out.renditions] }
+}
+function checkSection(x: Partial<VideoSectionInput>) {
+  if (x.title !== undefined && (x.title.trim().length < 2 || x.title.trim().length > 150)) fail(422, 'validation_error', 'Boʻlim nomi 2–150 belgi boʻlsin.')
+  if (x.description && x.description.length > 2000) fail(422, 'validation_error', 'Tavsif 2000 belgidan oshmasin.')
+  if (x.price_tiyin !== undefined && (!Number.isInteger(x.price_tiyin) || x.price_tiyin < 0)) fail(422, 'validation_error', 'Narx manfiy boʻlmaydi.')
+  if (x.sort_order !== undefined && (!Number.isInteger(x.sort_order) || Math.abs(x.sort_order) > 1_000_000)) fail(422, 'validation_error', 'Tartib raqami notoʻgʻri.')
+}
+function checkVideo(x: Partial<VideoInput>) {
+  if (x.title !== undefined && (x.title.trim().length < 2 || x.title.trim().length > 200)) fail(422, 'validation_error', 'Video nomi 2–200 belgi boʻlsin.')
+  if (x.description && x.description.length > 5000) fail(422, 'validation_error', 'Tavsif 5000 belgidan oshmasin.')
+  if (x.sort_order !== undefined && (!Number.isInteger(x.sort_order) || Math.abs(x.sort_order) > 1_000_000)) fail(422, 'validation_error', 'Tartib raqami notoʻgʻri.')
+}
+/** Section images and thumbnails: JPEG, PNG or WEBP up to 5 MB (the type is read from the content on the server). */
+async function imageData(file: File, onProgress?: (pct: number) => void): Promise<string> {
+  if (!PHOTO_TYPES.includes(file.type)) fail(415, 'unsupported_file_type', 'Faqat JPEG, PNG yoki WEBP rasm yuklang.')
+  if (file.size > PHOTO_MAX) fail(413, 'file_too_large', 'Rasm 5 MB dan katta.')
+  const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file) })
+  for (const pct of [30, 65, 90]) { await delay(110); onProgress?.(pct) }
+  return url
+}
+const findSection = (id: string) => db.video_sections.find(s => s.id === id) ?? fail(404, 'not_found', 'Boʻlim topilmadi.')
+const findVideo = (id: string) => db.videos.find(v => v.id === id) ?? fail(404, 'not_found', 'Video topilmadi.')
+
+/* tus (Admin: video yuklash): the same rules and answers as the server, over mockTusStack. The "network" carries
+   TUS_SPEED bytes a second and drops while the browser is offline, so pause, retry and resume can be tried. */
+const TUS_BASE = 'https://mock.drnazirjonov.local/api/v1'
+const TUS_SPEED = 12 * 1024 * 1024
+const TUS = { 'Tus-Resumable': '1.0.0' }
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
+function tusMeta(h: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const pair of (h ?? '').split(',')) {
+    const [k, v] = pair.trim().split(' ')
+    if (!k) continue
+    try { out[k] = v ? new TextDecoder().decode(Uint8Array.from(atob(v), ch => ch.charCodeAt(0))) : '' } catch { out[k] = '' }
+  }
+  return out
+}
+/** The length of an uploaded video, read from its first chunk on this device (works for most phone and camera files). */
+function probeSeconds(blob: Blob): Promise<number | null> {
+  return new Promise(done => {
+    const v = document.createElement('video'), url = URL.createObjectURL(blob)
+    const end = (s: number | null) => { clearTimeout(t); URL.revokeObjectURL(url); v.removeAttribute('src'); done(s) }
+    const t = setTimeout(() => end(null), 2500)
+    v.preload = 'metadata'
+    v.onloadedmetadata = () => end(Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration) : null)
+    v.onerror = () => end(null)
+    v.src = url
+  })
+}
+async function tusHandle(c: TusCall): Promise<TusReply> {
+  if (!online()) throw new Error('offline')
+  const path = new URL(c.url).pathname
+  const create = path.match(/\/admin\/videos\/([^/]+)\/upload\/$/)
+  const one = path.match(/\/admin\/video-uploads\/([^/]+)\/$/)
+  const reply = (status: number, headers: Record<string, string> = {}): TusReply => ({ status, headers: { ...TUS, ...headers } })
+  try {
+    if (c.headers['tus-resumable'] !== '1.0.0') fail(412, 'tus_resumable_required', 'Tus-Resumable: 1.0.0 sarlavhasi yoʻq.')
+    if (c.method === 'POST' && create) {
+      return await call(() => {
+        meAdmin()
+        const v = findVideo(create[1])
+        if (v.status === 'ready' || v.status === 'processing') fail(409, 'invalid_state', 'Video tayyor yoki qayta ishlanmoqda: yangi fayl yuklab boʻlmaydi.')
+        const length = Number(c.headers['upload-length'])
+        if (!Number.isInteger(length) || length <= 0) fail(422, 'validation_error', 'Upload-Length kerak.')
+        if (length > VIDEO_MAX_BYTES) fail(413, 'file_too_large', 'Fayl 5 GB dan katta.')
+        tusMeta(c.headers['upload-metadata'])
+        db.uploads = db.uploads.filter(u => u.video_id !== v.id) /* the previous session is cancelled */
+        const u: UploadRow = { id: uid(), video_id: v.id, length, offset: 0, created_at: Date.now(), probed_seconds: null }
+        db.uploads.push(u)
+        Object.assign(v, { status: 'uploading', progress: 0, error: null, source_size: length, updated_at: iso(Date.now()) })
+        return reply(201, { Location: `${TUS_BASE}/admin/video-uploads/${u.id}/` })
+      }, 120)
+    }
+    if (!one) fail(404, 'not_found', 'Topilmadi.')
+    const uid_ = one![1]
+    const upload = () => db.uploads.find(u => u.id === uid_) ?? fail(404, 'not_found', 'Yuklash topilmadi yoki bekor qilingan.')
+    if (c.method === 'HEAD') return await call(() => { meAdmin(); const u = upload(); return reply(200, { 'Upload-Offset': String(u.offset), 'Upload-Length': String(u.length), 'Cache-Control': 'no-store' }) }, 90)
+    if (c.method === 'DELETE') {
+      return await call(() => {
+        meAdmin(); const u = upload()
+        db.uploads = db.uploads.filter(x => x !== u)
+        const v = db.videos.find(x => x.id === u.video_id)
+        if (v?.status === 'uploading') Object.assign(v, { status: 'awaiting_upload', progress: 0, updated_at: iso(Date.now()) })
+        return reply(204)
+      }, 120)
+    }
+    if (c.method === 'PATCH') {
+      if (c.headers['content-type'] !== 'application/offset+octet-stream') fail(415, 'unsupported_media_type', 'Content-Type: application/offset+octet-stream boʻlsin.')
+      const at = Number(c.headers['upload-offset'])
+      const size = c.body?.size ?? 0
+      await call(() => { meAdmin(); const u = upload(); if (u.offset !== at) fail(409, 'offset_mismatch', 'Upload-Offset mos kelmadi.'); if (at + size > u.length) fail(413, 'file_too_large', 'Fayl eʼlon qilingan hajmdan katta.') }, 40)
+      /* the bytes travel: progress, pause (abort) and a dropped connection */
+      for (let sent = 0; sent < size;) {
+        await new Promise(r => setTimeout(r, 100))
+        if (c.signal.aborted) throw new Error('aborted')
+        if (!online()) throw new Error('offline')
+        sent = Math.min(size, sent + TUS_SPEED / 10)
+        c.onProgress(sent)
+      }
+      const seconds = at === 0 && c.body ? await probeSeconds(c.body) : null
+      return await call(() => {
+        meAdmin(); const u = upload()
+        if (u.offset !== at) fail(409, 'offset_mismatch', 'Upload-Offset mos kelmadi.')
+        u.offset += size
+        if (seconds) u.probed_seconds = seconds
+        const v = db.videos.find(x => x.id === u.video_id)
+        if (u.offset >= u.length) {
+          db.uploads = db.uploads.filter(x => x !== u)
+          if (v) Object.assign(v, { status: 'queued', progress: 0, queued_at: Date.now(), probed_seconds: u.probed_seconds, attempts: v.attempts + 1, updated_at: iso(Date.now()) })
+        }
+        return reply(204, { 'Upload-Offset': String(u.offset) })
+      }, 40)
+    }
+    return fail(405, 'method_not_allowed', 'Bu amal qoʻllanmaydi.')
+  } catch (e) {
+    if (isApiError(e)) return { status: e.status, headers: TUS, body: JSON.stringify(e.body) }
+    throw e
+  }
+}
+const tusStack = mockTusStack(tusHandle)
+/** Where tus-js-client sends a video file: the creation URL, the HTTP stack (the mock's own), and the token to send. */
+export interface TusTarget { endpoint: string; httpStack?: HttpStack; token: () => Promise<string | null>; renew: () => Promise<boolean> }
 
 export const mock = {
   auth: {
@@ -692,6 +955,34 @@ export const mock = {
     list: () => call(() => { const s = session(); const acc = s ? `${s.type}:${s.id}` : ''; return db.notifications.filter(n => n.account === acc).map(({ account: _a, ...n }) => { void _a; return n }) }, 160),
     unreadCount: () => call(() => { const s = session(); const acc = s ? `${s.type}:${s.id}` : ''; return db.notifications.filter(n => n.account === acc && !n.read_at).length }, 60),
     read: (id: string) => call(() => { const n = db.notifications.find(x => x.id === id); if (n && !n.read_at) n.read_at = iso(Date.now()); return { ok: true } }, 60),
+  },
+  /** Video lessons for anyone signed in (no subscription yet): sections, lessons, and the playback link. */
+  videos: {
+    /** GET /video-sections/ — active sections by sort_order; video_count = ready and published. */
+    sections: () => call((): VideoSection[] => { viewer(); return db.video_sections.filter(s => s.is_active).sort(bySort).map(sectionOut) }, 180),
+    /** GET /video-sections/{id}/ — only ready and published lessons; a hidden section is 404. */
+    section: (id: string) => call((): VideoSectionDetail => {
+      viewer()
+      const s = db.video_sections.find(x => x.id === id && x.is_active) ?? fail(404, 'not_found', 'Boʻlim topilmadi yoki yashirilgan.')
+      return { ...sectionOut(s), videos: watchable(s.id).map(itemOut) }
+    }, 160),
+    /** POST /videos/{id}/playback/ — ready and published (the admin previews any ready video); a third device gets 409 too_many_streams. */
+    playback: (id: string) => call((): Playback => {
+      const who = viewer()
+      const v = db.videos.find(x => x.id === id)
+      const sec = v ? db.video_sections.find(s => s.id === v.section_id) : undefined
+      if (!v || (!who.admin && (!v.is_published || !sec?.is_active))) fail(404, 'not_found', 'Video topilmadi.')
+      if (v!.status !== 'ready') fail(409, 'video_not_ready', 'Video hali tayyor emas.')
+      const now = Date.now(), device = deviceId()
+      db.streams = db.streams.filter(s => s.expires_at > now)
+      if (activeDevices(who.account, now).filter(d => d !== device).length >= MAX_STREAMS) fail(409, TOO_MANY.code, TOO_MANY.detail)
+      db.streams = db.streams.filter(s => !(s.account === who.account && s.device === device))
+      const token = uid().replace(/-/g, '')
+      db.streams.push({ account: who.account, device, video_id: id, token, expires_at: now + STREAM_TTL_MS, seen_at: now })
+      return { master_url: mockMasterUrl(id, token), expires_at: iso(now + STREAM_TTL_MS), watermark: who.mark, renditions: MOCK_RENDITIONS, playback_rates: PLAYBACK_RATES }
+    }, 220),
+    /** The stream itself (/stream/videos/…): an hls.js loader in the mock; the real server needs none. */
+    streamLoader: (base: StreamLoaderClass): StreamLoaderClass | null => mockStreamLoader(base, streamVerdict),
   },
   doctor: {
     me: () => call(() => doctorMeOut(meDoctor()), 150),
@@ -951,6 +1242,94 @@ export const mock = {
       if (!ok) fail(404, 'not_found', 'Hisob topilmadi.')
       return { code: TEST_LOGIN.resetCode, expires_at: iso(Date.now() + 15 * MIN), account_type, account_id }
     }),
+    /** Video lessons (Admin: video darslar): sections, videos, images, and the tus upload target. */
+    videos: {
+      /** GET /admin/video-sections/?is_active= — every section by sort_order; video_count counts videos in any state. */
+      sections: (active?: boolean) => call((): AdminVideoSection[] => { meAdmin(); return db.video_sections.filter(s => active === undefined || s.is_active === active).sort(bySort).map(adminSectionOut) }, 160),
+      section: (id: string) => call((): AdminVideoSection => { meAdmin(); return adminSectionOut(findSection(id)) }, 120),
+      /** POST /admin/video-sections/ */
+      createSection: (input: VideoSectionInput) => call((): AdminVideoSection => {
+        meAdmin(); checkSection(input)
+        const now = iso(Date.now())
+        const s: VideoSectionRow = { id: 'vs-' + uid().slice(0, 8), title: input.title.trim(), description: input.description?.trim() || null, image: null, price_tiyin: input.price_tiyin,
+          sort_order: input.sort_order, is_active: input.is_active, created_at: now, updated_at: now }
+        db.video_sections.push(s); emit({ type: 'sync' })
+        return adminSectionOut(s)
+      }),
+      /** PATCH /admin/video-sections/{id}/ — only the fields sent; description null clears it. */
+      updateSection: (id: string, patch: Partial<VideoSectionInput>) => call((): AdminVideoSection => {
+        meAdmin(); checkSection(patch)
+        const s = findSection(id)
+        if (patch.title !== undefined) s.title = patch.title.trim()
+        if (patch.description !== undefined) s.description = patch.description?.trim() || null
+        if (patch.price_tiyin !== undefined) s.price_tiyin = patch.price_tiyin
+        if (patch.sort_order !== undefined) s.sort_order = patch.sort_order
+        if (patch.is_active !== undefined) s.is_active = patch.is_active
+        s.updated_at = iso(Date.now()); emit({ type: 'sync' })
+        return adminSectionOut(s)
+      }),
+      /** DELETE /admin/video-sections/{id}/ — not deleted: is_active=false, users stop seeing it. */
+      hideSection: (id: string) => call(() => { meAdmin(); const s = findSection(id); s.is_active = false; s.updated_at = iso(Date.now()); emit({ type: 'sync' }); return { ok: true as const } }),
+      /** POST /admin/video-sections/{id}/image/ — JPEG, PNG or WEBP up to 5 MB; replaces the old one. */
+      uploadSectionImage: async (id: string, file: File, onProgress?: (pct: number) => void): Promise<AdminVideoSection> => {
+        const url = await imageData(file, onProgress)
+        return call(() => { meAdmin(); const s = findSection(id); s.image = url; s.updated_at = iso(Date.now()); onProgress?.(100); emit({ type: 'sync' }); return adminSectionOut(s) }, 80)
+      },
+      deleteSectionImage: (id: string) => call(() => { meAdmin(); const s = findSection(id); s.image = null; s.updated_at = iso(Date.now()); return { ok: true as const } }),
+      /** GET /admin/video-sections/{id}/videos/ — every video of the section, any status. */
+      list: (sectionId: string) => call((): AdminVideo[] => { meAdmin(); findSection(sectionId); return db.videos.filter(v => v.section_id === sectionId).sort(bySort).map(videoOut) }, 160),
+      /** POST /admin/video-sections/{id}/videos/ — metadata only; the file goes through tus afterwards. */
+      create: (sectionId: string, input: VideoInput) => call((): AdminVideo => {
+        meAdmin(); checkVideo(input); findSection(sectionId)
+        const now = iso(Date.now())
+        const v: VideoRow = { id: 'vid-' + uid().slice(0, 8), section_id: sectionId, title: input.title.trim(), description: input.description?.trim() || null, thumbnail: null,
+          status: 'awaiting_upload', progress: 0, error: null, duration_seconds: null, renditions: [], source_size: null, sort_order: input.sort_order,
+          is_published: input.is_published, attempts: 0, created_at: now, updated_at: now, processed_at: null }
+        db.videos.push(v)
+        return videoOut(v)
+      }),
+      /** GET /admin/videos/{id}/ — status, progress (0–100), error and qualities: the panel polls it every few seconds. */
+      get: (id: string) => call((): AdminVideo => { meAdmin(); return videoOut(findVideo(id)) }, 90),
+      /** PATCH /admin/videos/{id}/ — metadata, publishing, or a move to another active section. */
+      update: (id: string, patch: VideoPatch) => call((): AdminVideo => {
+        meAdmin(); checkVideo(patch)
+        const v = findVideo(id)
+        if (patch.section_id !== undefined && patch.section_id !== v.section_id) {
+          const to = findSection(patch.section_id)
+          if (!to.is_active) fail(409, 'section_inactive', 'Faqat faol boʻlimga koʻchirish mumkin.')
+          v.section_id = to.id
+        }
+        if (patch.title !== undefined) v.title = patch.title.trim()
+        if (patch.description !== undefined) v.description = patch.description?.trim() || null
+        if (patch.sort_order !== undefined) v.sort_order = patch.sort_order
+        if (patch.is_published !== undefined) v.is_published = patch.is_published
+        v.updated_at = iso(Date.now()); emit({ type: 'sync' })
+        return videoOut(v)
+      }),
+      /** DELETE /admin/videos/{id}/ — the row and all its files, for good. */
+      remove: (id: string) => call(() => {
+        meAdmin(); findVideo(id)
+        db.videos = db.videos.filter(v => v.id !== id); db.uploads = db.uploads.filter(u => u.video_id !== id); db.streams = db.streams.filter(s => s.video_id !== id)
+        emit({ type: 'sync' })
+        return { ok: true as const }
+      }),
+      /** POST /admin/videos/{id}/thumbnail/ — JPEG, PNG or WEBP up to 5 MB. */
+      uploadThumbnail: async (id: string, file: File, onProgress?: (pct: number) => void): Promise<AdminVideo> => {
+        const url = await imageData(file, onProgress)
+        return call(() => { meAdmin(); const v = findVideo(id); v.thumbnail = url; v.updated_at = iso(Date.now()); onProgress?.(100); return videoOut(v) }, 80)
+      },
+      deleteThumbnail: (id: string) => call(() => { meAdmin(); const v = findVideo(id); v.thumbnail = null; v.updated_at = iso(Date.now()); return { ok: true as const } }),
+      /** POST /admin/videos/{id}/reprocess/ — a failed video back into the queue (the original file is kept). */
+      reprocess: (id: string) => call((): AdminVideo => {
+        meAdmin()
+        const v = findVideo(id)
+        if (v.status !== 'failed') fail(409, 'invalid_state', 'Faqat xato bilan tugagan videoni qayta ishlash mumkin.')
+        Object.assign(v, { status: 'queued' as VideoStatus, progress: 0, error: null, queued_at: Date.now(), attempts: v.attempts + 1, updated_at: iso(Date.now()) })
+        return videoOut(v)
+      }),
+      /** tus: POST /admin/videos/{id}/upload/, then HEAD/PATCH/DELETE /admin/video-uploads/{upload_id}/ (here: the mock stack). */
+      tus: (id: string): TusTarget => ({ endpoint: `${TUS_BASE}/admin/videos/${id}/upload/`, httpStack: tusStack, token: async () => 'mock', renew: async () => true }),
+    },
   },
   /** Test panel only (patient app): the doctor-side steps for someone trying the patient app alone. */
   simulate: {

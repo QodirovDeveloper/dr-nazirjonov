@@ -8,6 +8,7 @@ import type {
 } from '../types'
 import { ApiError, del, get, getTokens, http, patch, post, put, transfer } from './client'
 import { adminSide } from './admin'
+import { videoSide } from './videos'
 import { login, logout, register, resetPassword, sessionType } from './auth'
 import type {
   CatalogServiceOut, ConsultationDetailOut, DoctorMeOut, DoctorRecordOut, PageRegistryEntryOut, QueueItemOut, QueueOut, RecordDraftOut, SignedRecordOut, DoctorBrief, DoctorPublicOut, FileBrief, FileOut, HistoryItemOut, MedicalDoctorBrief, MessageListOut,
@@ -103,7 +104,7 @@ setInterval(() => {
   if (Date.now() - lastPoll >= every) { lastPoll = Date.now(); emitAll({ type: 'sync' }) }
 }, 4000)
 
-const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin'> = {
+const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin' | 'videos'> = {
   auth: {
     login: async (phone, password, totp) => ((await login('patient', phone, password, totp)) === 'totp' ? { totp_required: true as const } : session()),
     doctorLogin: async (phone, password, totp) => ((await login('doctor', phone, password, totp)) === 'totp' ? { totp_required: true as const } : session()),
@@ -272,6 +273,7 @@ const doctorSide: MockApi['doctor'] = {
 const stub = (keys: string[]) => Object.fromEntries(keys.map(k => [k, async () => notReady()]))
 export const real: MockApi = {
   ...patientSide,
+  videos: videoSide,
   doctor: doctorSide,
   admin: adminSide,
   simulate: stub(['refer', 'sign', 'reset']) as unknown as MockApi['simulate'],

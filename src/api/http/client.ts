@@ -44,6 +44,25 @@ let onSessionLost = () => {}
 /** The auth store registers here: a failed refresh means "sign in again". */
 export function onSignedOut(fn: () => void) { onSessionLost = fn }
 
+/** Seconds left on a JWT access token (null when it cannot be read). */
+function secondsLeft(jwt: string): number | null {
+  try {
+    const p = JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: unknown }
+    return typeof p.exp === 'number' ? p.exp - Date.now() / 1000 : null
+  } catch { return null }
+}
+/** The access token for a request made outside axios (tus video uploads). It is refreshed first when it ends
+ *  within a minute: a big upload outlives the 15-minute token. Null when signed out. */
+export async function freshAccess(): Promise<string | null> {
+  if (refreshing) await refreshing
+  if (!tokens) return null
+  const left = secondsLeft(tokens.access)
+  if (left !== null && left < 60) await refresh()
+  return tokens?.access ?? null
+}
+/** After a 401 outside axios: get a new token pair (one refresh at a time, like the interceptor). */
+export const renewAccess = () => refresh()
+
 http.interceptors.response.use(r => r, async (e: AxiosError<ErrorOut>) => {
   const cfg = e.config as (AxiosRequestConfig & { _retried?: boolean }) | undefined
   const status = e.response?.status ?? 0

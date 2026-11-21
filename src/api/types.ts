@@ -304,3 +304,53 @@ export interface ReportSummary {
   new_patients: number; active_doctors: number; unanswered_messages: number
 }
 export interface ResetCode { code: string; expires_at: string; account_type: 'patient' | 'doctor' | 'admin'; account_id: string }
+
+/* ---------- video lessons (openapi.json: "Video darslar", "Admin: video darslar", "Admin: video yuklash (tus)") ---------- */
+/** GET /video-sections/: active sections by sort_order. `image` is an open link (plain <img src>, no token). */
+export interface VideoSection {
+  id: string
+  title: string
+  description: string | null
+  image: string | null
+  /** Monthly price in tiyin. Shown only: there is no subscription yet, every signed-in user watches. */
+  price_tiyin: number
+  /** Ready and published videos (the admin list counts every video). */
+  video_count: number
+}
+/** One lesson in GET /video-sections/{id}/: only ready and published ones, by sort_order. */
+export interface VideoItem { id: string; title: string; description: string | null; thumbnail: string | null; duration_seconds: number | null }
+export interface VideoSectionDetail extends VideoSection { videos: VideoItem[] }
+/** A quality variant: name ("720p"), size and bandwidth (bit/s). */
+export interface Rendition { name: string; width: number | null; height: number | null; bandwidth: number | null }
+/** POST /videos/{id}/playback/: the HLS master link (stream token in ?t=), the watermark text, qualities and speeds. */
+export interface Playback { master_url: string; expires_at: string; watermark: string; renditions: Rendition[]; playback_rates: number[] }
+
+export interface AdminVideoSection extends VideoSection { sort_order: number; is_active: boolean; created_at: string; updated_at: string }
+export interface VideoSectionInput { title: string; description: string | null; price_tiyin: number; sort_order: number; is_active: boolean }
+export type VideoStatus = 'awaiting_upload' | 'uploading' | 'queued' | 'processing' | 'ready' | 'failed'
+/** GET /admin/videos/{id}/: status, transcode progress (0–100), error and qualities. */
+export interface AdminVideo {
+  id: string
+  section_id: string
+  title: string
+  description: string | null
+  thumbnail: string | null
+  status: VideoStatus
+  progress: number
+  error: string | null
+  duration_seconds: number | null
+  renditions: Rendition[]
+  /** Size of the uploaded original, bytes. */
+  source_size: number | null
+  sort_order: number
+  is_published: boolean
+  attempts: number
+  created_at: string
+  updated_at: string
+  processed_at: string | null
+}
+export interface VideoInput { title: string; description: string | null; sort_order: number; is_published: boolean }
+/** PATCH /admin/videos/{id}/: only the fields sent change; section_id moves the video to another active section. */
+export type VideoPatch = Partial<VideoInput> & { section_id?: string }
+/** Largest video file the server takes (5 GB). */
+export const VIDEO_MAX_BYTES = 5 * 1024 ** 3

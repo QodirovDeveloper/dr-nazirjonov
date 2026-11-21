@@ -1,0 +1,2 @@
+# MPEG-TS video segments of the mock stream (scripts/make_mock_hls.py): bytes, never line endings
+public/mock-hls/** binary

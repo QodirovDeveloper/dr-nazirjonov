@@ -22,8 +22,8 @@ function doctorNav(dc: DeviceClass, chief: boolean): NavItem[] {
   if (dc === 'ph') return [['/doctor', chief ? 'Navbat' : 'Yoʻnaltirilgan', 'queue'], ['/doctor/active', 'Suhbatlar', 'chat'], ['/doctor/schedule', 'Klinika', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
   return [['/doctor', 'Konsultatsiyalar', 'queue'], ['/doctor/schedule', 'Klinika jadvali', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
 }
-/** The clinic admin: five sections, the same on every screen. */
-const ADMIN_NAV: NavItem[] = [['/admin', 'Panel', 'grid'], ['/admin/doctors', 'Shifokorlar', 'users'], ['/admin/patients', 'Bemorlar', 'user'], ['/admin/payments', 'Toʻlovlar', 'card'], ['/admin/services', 'Xizmatlar', 'tag']]
+/** The clinic admin: six sections, the same on every screen. */
+const ADMIN_NAV: NavItem[] = [['/admin', 'Panel', 'grid'], ['/admin/doctors', 'Shifokorlar', 'users'], ['/admin/patients', 'Bemorlar', 'user'], ['/admin/payments', 'Toʻlovlar', 'card'], ['/admin/services', 'Xizmatlar', 'tag'], ['/admin/videos', 'Videolar', 'video']]
 function adminKey(path: string) { return ADMIN_NAV.slice(1).find(([to]) => path.startsWith(to))?.[0] ?? (path === '/admin' ? '/admin' : '') }
 /** Which tab a route belongs to (the prototype's navKey). */
 function patientKey(path: string) {

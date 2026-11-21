@@ -4,9 +4,9 @@ Bitta veb-ilova, uchta alohida qism. Har birining oʻz kirish sahifasi va menyus
 
 | Qism | Manzil | Nima qiladi |
 | --- | --- | --- |
-| Bemor | `/login`, `/` | Roʻyxatdan oʻtish, shifokorlar, yangi konsultatsiya va toʻlov, suhbat (matn, ovoz, rasm, kamera, PDF), xulosalar, klinikadagi qayta koʻrik, profil |
+| Bemor | `/login`, `/` | Roʻyxatdan oʻtish, shifokorlar, yangi konsultatsiya va toʻlov, suhbat (matn, ovoz, rasm, kamera, PDF), xulosalar, klinikadagi qayta koʻrik, video darslar (`/videos`), profil |
 | Shifokor | `/staff/login`, `/doctor` | Navbat (bosh shifokor) yoki yoʻnaltirilganlar (mutaxassis), suhbat, xulosa yozish va imzolash, yoʻnaltirish, klinika jadvali, reyestr |
-| Admin | `/admin/login`, `/admin` | Hisobot (daromad, konsultatsiyalar), shifokorlar (qoʻshish, tahrirlash, oʻchirish, bosh shifokor), bemorlar (raqam, yopish), toʻlovlar (qaytarish), xizmatlar (narx, IKPU, qadoq kodi), parolni tiklash kodi |
+| Admin | `/admin/login`, `/admin` | Hisobot (daromad, konsultatsiyalar), shifokorlar (qoʻshish, tahrirlash, oʻchirish, bosh shifokor), bemorlar (raqam, yopish), toʻlovlar (qaytarish), xizmatlar (narx, IKPU, qadoq kodi), parolni tiklash kodi, video darslar (`/admin/videos`: boʻlim, video, fayl yuklash) |
 
 Admin panelida tibbiy maʼlumot (shikoyat, tashxis, xabarlar) koʻrinmaydi.
 
@@ -57,6 +57,13 @@ npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.a
 - Ilova **real serverga** ulangan (`https://api.drnazirjonov.memortech.uz`, `.env.mobile`). Web-saytdagi hisoblar ilovada ham ishlaydi. Serversiz demo APK kerak boʻlsa, `.env.mobile` da `VITE_API_MODE=mock` qiling.
 - Real rejimda toʻlov IKPU kiritilmaguncha ishlamaydi. Payme/Click'dan ilovaga qaytish hali yoʻq. Kirish tokeni hozircha ilovaning oddiy xotirasida (Keystore'ga oʻtkazish kerak).
 - iOS uchun Mac (yoki bulutli build) kerak.
+
+## Video darslar
+
+- **Bemor** (sayt va ilova): Asosiy sahifadagi «Video darslar» → boʻlim → dars → pleyer. Tizimga kirgan har bir faol foydalanuvchi nashr qilingan darsni koʻradi (obuna hozircha yoʻq, oylik narx faqat koʻrsatiladi).
+- **Pleyer** (`src/ui/VideoPlayer.tsx`, `src/lib/player.ts`): `POST /videos/{id}/playback/` → `master_url` → hls.js (stream soʻrovlarida Authorization yoʻq). 401/403 kelsa playback qayta chaqiriladi va oʻsha soniyadan davom etadi; `409 too_many_streams` — «Boshqa qurilmada tomosha qilinmoqda». Sifat avtomatik, menyu `renditions` dan; tezlik 0,5x–2x; watermark yarim shaffof, har 20–40 soniyada joyi oʻzgaradi. Ilovada toʻliq ekran: tizim panellari yashiriladi, ekran landshaftga buriladi; telefon yonboshlansa oʻzi toʻliq ekranga oʻtadi.
+- **Admin** (`src/pages/adminVideos.tsx`): boʻlim (rasm, narx, tartib, yashirish), video (nom, tavsif, muqova, nashr, boshqa boʻlimga koʻchirish, oʻchirish). Fayl tus bilan yuklanadi (`src/lib/videoUpload.ts`): 20 MB boʻlaklar, har soʻrovda yangi token, internet uzilsa qolgan joyidan davom etadi, 5 GB gacha. Holat har 4 soniyada `GET /admin/videos/{id}/` bilan yangilanadi; tayyor videoni «Koʻrish» bilan tekshirish mumkin.
+- **Mock**: kichik shifrlangan HLS namunasi `public/mock-hls/` da (`python scripts/make_mock_hls.py <ffmpeg>`), mock uni video uzunligigacha takrorlaydi; token, ikki qurilma qoidasi va tus ham serverdagidek.
 
 ## Real serverda hali yoʻq yoki kutilayotgan narsalar
 

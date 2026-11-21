@@ -14,6 +14,7 @@ import { currentConsultation, useAuth, useData, visitOf } from '../stores/app'
 import { Icon } from '../ui/Icon'
 import { Button, Count, DateTile, ErrorBlock, Face, JourneyV, Skeleton } from '../ui/kit'
 import { CancelDialog, useConsultations, useOnlineService } from './common'
+import { HomeLessons } from './videos'
 
 interface Cta { label: ReactNode; to: string }
 function actions(c: Consultation, stage: Stage, visit: Consultation | null): { cta: Cta; sec?: Cta | 'cancel' } {
@@ -158,7 +159,7 @@ export function Home() {
     return (
       <Shell title="Asosiy" noHdr>
         <div className="st g24" style={dc === 'tb' ? { padding: '32px 20px 24px', maxWidth: 640, margin: '0 auto' } : { padding: '18px 20px 24px' }}>
-          {top}{search}{now}{upcomingCard}{specialties}{carousel}{featured}
+          {top}{search}{now}{upcomingCard}<HomeLessons />{specialties}{carousel}{featured}
         </div>
         {dialog}
       </Shell>
@@ -168,7 +169,7 @@ export function Home() {
     <Shell title="Asosiy">
       <div className="wrapc" style={{ ['--mw' as string]: '1180px', padding: '36px 44px' }}>
         <div className="homeg">
-          <div className="st" style={{ ['--g' as string]: '28px' }}>{top}{search}{now}{specialties}{carousel}</div>
+          <div className="st" style={{ ['--g' as string]: '28px' }}>{top}{search}{now}<HomeLessons />{specialties}{carousel}</div>
           <div className="st g24">{featured}{upcomingCard}{path}</div>
         </div>
       </div>

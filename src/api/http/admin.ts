@@ -4,6 +4,7 @@ import type { MockApi } from '../mock/server'
 import type { AdminDoctor, AdminDoctorInput, AdminPatient, AdminPayment, AdminService, AdminServicePatch, ReportSummary, ResetCode, Specialty } from '../types'
 import { assetUrl } from '../config'
 import { get, patch, post } from './client'
+import { adminVideos } from './videos'
 import type { AdminMeOut, AdminPaymentOut, AdminServiceOut as ServiceOut, DoctorOut, PageAdminPaymentOut, PageDoctorOut, PagePatientOut, PageServiceOut, PatientOut, ResetCodeOut } from './schema'
 
 const doctorOf = (d: DoctorOut): AdminDoctor => ({ id: d.id, full_name: d.full_name, phone: d.phone, bio: d.bio ?? null, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: d.is_active, created_at: d.created_at, image: assetUrl(d.image) })
@@ -36,4 +37,5 @@ export const adminSide: MockApi['admin'] = {
     const r = await post<ResetCodeOut>('/admin/password-reset-codes/', { account_type, account_id })
     return { code: r.code, expires_at: r.expires_at, account_type: r.account_type, account_id: r.account_id }
   },
+  videos: adminVideos,
 }

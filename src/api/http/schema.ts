@@ -609,3 +609,98 @@ export interface CatalogServiceOut {
   name: string
   price_tiyin: number
 }
+
+/* Video lessons, copied from openapi.json on 2026-11-21 (tags "Video darslar", "Admin: video darslar", "Admin: video yuklash (tus)"). */
+export interface RenditionOut {
+  name: string
+  width?: number | null
+  height?: number | null
+  bandwidth?: number | null
+}
+export interface VideoSectionOut {
+  id: string
+  title: string
+  description: string | null
+  image: string | null
+  price_tiyin: number
+  video_count: number
+}
+export interface VideoItemOut {
+  id: string
+  title: string
+  description: string | null
+  thumbnail: string | null
+  duration_seconds: number | null
+}
+export interface VideoSectionDetailOut extends VideoSectionOut {
+  videos: VideoItemOut[]
+}
+export interface PlaybackOut {
+  master_url: string
+  expires_at: string
+  watermark: string
+  renditions: RenditionOut[]
+  playback_rates: number[]
+}
+export interface AdminVideoSectionOut {
+  id: string
+  title: string
+  description: string | null
+  image: string | null
+  price_tiyin: number
+  sort_order: number
+  is_active: boolean
+  video_count: number
+  created_at: string
+  updated_at: string
+}
+export interface PageAdminVideoSectionOut {
+  items: AdminVideoSectionOut[]
+  total: number
+}
+export interface VideoSectionCreate {
+  title: string
+  description?: string | null
+  price_tiyin: number
+  sort_order?: number
+  is_active?: boolean
+}
+export interface VideoSectionUpdate {
+  title?: string | null
+  description?: string | null
+  price_tiyin?: number | null
+  sort_order?: number | null
+  is_active?: boolean | null
+}
+export interface VideoAdminOut {
+  id: string
+  section_id: string
+  title: string
+  description: string | null
+  thumbnail?: string | null
+  status: string
+  progress: number
+  error: string | null
+  duration_seconds: number | null
+  renditions: RenditionOut[]
+  source_size: number | null
+  sort_order: number
+  is_published: boolean
+  attempts: number
+  created_at: string
+  updated_at: string
+  processed_at: string | null
+}
+export interface VideoCreate {
+  title: string
+  description?: string | null
+  sort_order?: number
+  is_published?: boolean
+}
+export interface VideoUpdate {
+  title?: string | null
+  description?: string | null
+  sort_order?: number | null
+  is_published?: boolean | null
+  section_id?: string | null
+}

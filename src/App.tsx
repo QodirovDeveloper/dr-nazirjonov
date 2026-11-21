@@ -6,6 +6,7 @@ import { useDevice } from './lib/device'
 import { IS_APP } from './lib/platform'
 import { useTheme } from './lib/theme'
 import { AdminDashboard, AdminDoctors, AdminPatients, AdminPayments, AdminProfile, AdminServices } from './pages/admin'
+import { AdminVideoSectionPage, AdminVideoSections } from './pages/adminVideos'
 import { AdminLogin, Login, Register, Reset, StaffLogin } from './pages/auth'
 import { Chat } from './pages/chat'
 import { ConsultationDetail, Consultations } from './pages/consultations'
@@ -18,6 +19,7 @@ import { Home } from './pages/home'
 import { ClinicVisit, DoctorPage, Doctors, Notifications, Profile, PushPrompt } from './pages/misc'
 import { NewConsultation, PaymentResult } from './pages/newConsultation'
 import { RecordPage, Records } from './pages/records'
+import { VideoSectionPage, VideoSections, VideoWatch } from './pages/videos'
 import { useAuth, useData, type Role } from './stores/app'
 import { useDoctor } from './stores/doctor'
 import { IconSprite } from './ui/Icon'
@@ -95,6 +97,8 @@ export default function App() {
             <Route path="/admin/patients" element={<AdminOnly><AdminPatients /></AdminOnly>} />
             <Route path="/admin/payments" element={<AdminOnly><AdminPayments /></AdminOnly>} />
             <Route path="/admin/services" element={<AdminOnly><AdminServices /></AdminOnly>} />
+            <Route path="/admin/videos" element={<AdminOnly><AdminVideoSections /></AdminOnly>} />
+            <Route path="/admin/videos/:sid" element={<AdminOnly><AdminVideoSectionPage /></AdminOnly>} />
             <Route path="/admin/profile" element={<AdminOnly><AdminProfile /></AdminOnly>} />
           </>}
           <Route path="/" element={<Private><Home /></Private>} />
@@ -111,6 +115,9 @@ export default function App() {
           <Route path="/doctors" element={<Private><Doctors /></Private>} />
           <Route path="/doctors/:id" element={<Private><DoctorPage /></Private>} />
           <Route path="/profile" element={<Private><Profile /></Private>} />
+          <Route path="/videos" element={<Private><VideoSections /></Private>} />
+          <Route path="/videos/:sid" element={<Private><VideoSectionPage /></Private>} />
+          <Route path="/videos/:sid/:vid" element={<Private><VideoWatch /></Private>} />
           <Route path="/doctor" element={<DoctorOnly><Workplace view="queue" /></DoctorOnly>} />
           <Route path="/doctor/active" element={<DoctorOnly><Workplace view="active" /></DoctorOnly>} />
           <Route path="/doctor/c/:id" element={<DoctorOnly><Workplace view="case" /></DoctorOnly>} />

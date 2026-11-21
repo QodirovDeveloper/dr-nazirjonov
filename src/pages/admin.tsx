@@ -15,7 +15,7 @@ import { Overlay } from '../ui/Overlay'
 import { ThemeRow } from './misc'
 
 /* ---------- shared ---------- */
-function Page({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Page({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   const dc = useDevice()
   return (
     <Shell title={title} right={dc === 'ph' ? undefined : ''}>
@@ -27,14 +27,14 @@ function Page({ title, action, children }: { title: string; action?: ReactNode; 
   )
 }
 /** Loads a list once and on demand; keeps the last good value while reloading. */
-function useLoad<T>(fn: () => Promise<T>) {
+export function useLoad<T>(fn: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const load = useCallback(() => { fn().then(d => { setData(d); setErr(null) }, e => setErr(errorText(e))) }, [fn])
   useEffect(() => { load() }, [load])
   return { data, err, load }
 }
-function State({ err, data, load, empty }: { err: string | null; data: unknown[] | null; load: () => void; empty: ReactNode }) {
+export function State({ err, data, load, empty }: { err: string | null; data: unknown[] | null; load: () => void; empty: ReactNode }) {
   if (err && !data) return <ErrorBlock text={err} onRetry={load} />
   if (!data) return <Skeleton rows={4} />
   if (!data.length) return <>{empty}</>
@@ -43,16 +43,16 @@ function State({ err, data, load, empty }: { err: string | null; data: unknown[]
 function Search({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return <label className="srch adm-srch"><Icon name="search" size="s" /><input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoComplete="off" /></label>
 }
-function Select<K extends string>({ label, value, items, onChange }: { label: string; value: K; items: [K, string][]; onChange: (v: K) => void }) {
+export function Select<K extends string>({ label, value, items, onChange }: { label: string; value: K; items: [K, string][]; onChange: (v: K) => void }) {
   return (
     <div className="fld"><label className="fl">{label}</label>
       <span className="fi"><select className="asel" value={value} onChange={e => onChange(e.target.value as K)} aria-label={label}>{items.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></span>
     </div>
   )
 }
-const chip = (tone: string, text: string) => <span className={`chip s-${tone}`}>{text}</span>
+export const chip = (tone: string, text: string) => <span className={`chip s-${tone}`}>{text}</span>
 /** Runs an admin action with a busy flag and an error line. */
-function useRun() {
+export function useRun() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn(); return true } catch (e) { setErr(errorText(e)); return false } finally { setBusy(false) } }
