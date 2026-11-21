@@ -2,3 +2,5 @@ node_modules
 dist
 *.local
 .DS_Store
+# npm is the package manager (package-lock.json); a stray pnpm lock would make Vercel switch to pnpm
+pnpm-lock.yaml
