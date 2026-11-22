@@ -1090,4 +1090,21 @@
   .avd-drop:hover{border-color:var(--signal)}
   .avd-drop.on{border-style:solid;border-color:var(--signal);background:var(--signal-tint)}
   .avd-drop > .i{color:var(--signal-ink)}
+  /* thumbnail from a frame (ThumbPicker): a timeline with the automatic moment marked, frame steps, the current one */
+  .avd-tl{position:relative;padding-bottom:30px}
+  .avd-scrub{width:100%;height:30px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer;--pos:0%}
+  .avd-scrub:disabled{cursor:default;opacity:.5}
+  .avd-scrub::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--signal) var(--pos),var(--surface-2) var(--pos))}
+  .avd-scrub::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:var(--surface);box-shadow:0 0 0 3px var(--signal),0 2px 6px rgba(0,0,0,.25)}
+  .avd-scrub::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--signal) var(--pos),var(--surface-2) var(--pos))}
+  .avd-scrub::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:var(--surface);box-shadow:0 0 0 3px var(--signal)}
+  .avd-mark{position:absolute;top:32px;transform:translateX(calc(var(--p,50%) * -1));height:24px;padding:0 9px;border-radius:999px;background:var(--warning-tint);color:var(--warning);font-size:11.5px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .avd-mark::before{content:"";position:absolute;left:var(--p,50%);top:-9px;width:2px;height:8px;margin-left:-1px;border-radius:1px;background:var(--warning)}
+  .avd-mark:disabled{opacity:.5}
+  .avd-steps{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+  .avd-now{min-width:96px;text-align:center;font-size:18px;font-weight:700;letter-spacing:-.01em}
+  .avd-cur{display:flex;align-items:center;gap:12px;padding:10px;border-radius:var(--radius-row);background:var(--surface-2)}
+  .avd-cur .avd-pick-img{flex-basis:112px;width:112px}
+  .avd-auto{display:inline-flex;align-items:center;gap:8px}
+  .avd-dot{width:8px;height:8px;border-radius:50%;background:var(--signal);animation:blink 1s ease-in-out infinite}
 }

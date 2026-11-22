@@ -13,6 +13,7 @@ import type { ErrorData, Level } from 'hls.js'
 import { api, errorCode, errorText } from '../api'
 import type { Playback } from '../api/types'
 import { freezeDevice } from './device'
+import { drawJpeg, settle, THUMB_WIDTH, thumbLevel } from './frameGrab'
 import { IS_APP } from './platform'
 
 export type PlayerPhase = 'idle' | 'loading' | 'ready' | 'busy' | 'offline' | 'error'
@@ -285,6 +286,7 @@ export function togglePlay() {
   if (!v || now().phase !== 'ready') return
   if (v.paused || v.ended) { if (v.ended) v.currentTime = 0; void v.play().catch(() => undefined) } else v.pause()
 }
+export const pausePlayer = () => { video?.pause() }
 export function seekTo(t: number) {
   const v = video
   if (!v || !Number.isFinite(t)) return
@@ -306,6 +308,27 @@ export function setQuality(level: number) {
   wantQuality = now().qualities.find(q => q.level === level)?.name ?? null
   h.currentLevel = level
   set({ quality: level })
+}
+
+/**
+ * The frame on screen now as a JPEG, for a thumbnail (admin). The video pauses; if a small player shows a low
+ * quality, the one fit for the thumbnail (720p for 1280 px) is loaded first at the same moment. The watermark is a
+ * separate layer, so it is not in the picture.
+ */
+export async function captureFrame(maxWidth = THUMB_WIDTH): Promise<Blob> {
+  const v = video
+  if (!v || !attached || now().phase !== 'ready') throw new Error('Video hali yuklanmadi.')
+  v.pause()
+  const at = v.currentTime
+  const qs = now().qualities
+  if (hls && qs.length) {
+    const target = qs[thumbLevel(qs.map(q => q.height), maxWidth)]
+    if (target && v.videoHeight < target.height) {
+      setQuality(target.level)
+      await settle(v, at, target.height)
+    }
+  }
+  return drawJpeg(v, maxWidth)
 }
 
 /* ---------- full screen ---------- */

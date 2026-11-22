@@ -664,7 +664,18 @@ function checkVideo(x: Partial<VideoInput>) {
 async function imageData(file: File, onProgress?: (pct: number) => void): Promise<string> {
   if (!PHOTO_TYPES.includes(file.type)) fail(415, 'unsupported_file_type', 'Faqat JPEG, PNG yoki WEBP rasm yuklang.')
   if (file.size > PHOTO_MAX) fail(413, 'file_too_large', 'Rasm 5 MB dan katta.')
-  const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file) })
+  /* the mock keeps images in localStorage (about 5 MB in all): a big one is stored at most 640 px wide */
+  let url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file) })
+  if (file.size > 120_000) {
+    try {
+      const bmp = await createImageBitmap(file)
+      const k = Math.min(1, 640 / bmp.width), c = document.createElement('canvas')
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
+      c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height)
+      bmp.close()
+      url = c.toDataURL('image/jpeg', 0.82)
+    } catch { /* keep the original */ }
+  }
   for (const pct of [30, 65, 90]) { await delay(110); onProgress?.(pct) }
   return url
 }

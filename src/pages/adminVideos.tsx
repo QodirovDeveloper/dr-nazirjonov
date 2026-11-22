@@ -1,13 +1,17 @@
 /* Video lessons in the clinic admin panel (website only):
    - sections: create, edit, image, hide and show again (the server never deletes a section);
    - videos: create, upload the file with tus (lib/videoUpload: 20 MB pieces, fresh token, resume), follow the
-     transcode with GET /admin/videos/{id}/ every 4 seconds, publish, preview once ready, thumbnail, move, delete. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+     transcode with GET /admin/videos/{id}/ every 4 seconds, publish, preview once ready, thumbnail, move, delete;
+   - thumbnail: any frame of the ready video (player + timeline → «Thumbnail sifatida saqlash»), or an image file;
+     a ready video with no thumbnail gets the 3rd-second frame (the middle of a shorter one) automatically. */
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { api, errorText } from '../api'
+import { api, errorCode, errorText } from '../api'
 import type { AdminVideo, AdminVideoSection, VideoStatus } from '../api/types'
 import { date, minutes, som } from '../lib/format'
+import { AUTO_THUMB_SECOND, autoThumbAt, grabFrame } from '../lib/frameGrab'
 import { PHOTO_ACCEPT, preparePhoto } from '../lib/image'
+import { captureFrame, pausePlayer, seekTo, usePlayer } from '../lib/player'
 import { cancelUpload, checkVideoFile, clearUpload, onUploaded, pauseUpload, resumeUpload, startUpload, useUploads, VIDEO_ACCEPT, type UploadItem } from '../lib/videoUpload'
 import { toast } from '../stores/app'
 import { Icon } from '../ui/Icon'
@@ -34,7 +38,14 @@ const sumOf = (t: string) => Math.round(Number(t.replace(/\s/g, '').replace(',',
 
 /* ---------- an image choice: section image or video thumbnail ---------- */
 type ImgChoice = { file: File; url: string } | 'remove' | null
-function ImageField({ label, current, value, onChange }: { label: string; current: string | null; value: ImgChoice; onChange: (v: ImgChoice) => void }) {
+function ImageField({ label, current, value, onChange, removeLabel = 'Olib tashlash', hint, extra }: {
+  label: string; current: string | null; value: ImgChoice; onChange: (v: ImgChoice) => void
+  /** what removing means here (a thumbnail goes back to the automatic frame) */
+  removeLabel?: string
+  hint?: string
+  /** another way to choose, e.g. a frame of the video */
+  extra?: ReactNode
+}) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -53,10 +64,11 @@ function ImageField({ label, current, value, onChange }: { label: string; curren
       <div className="avd-pick">
         <span className="avd-pick-img"><Cover src={shown} icon="img" /></span>
         <div className="st g8" style={{ minWidth: 0 }}>
-          <span className="xs mu">JPEG, PNG yoki WEBP, 5 MB gacha. Katta rasm yuklashdan oldin kichraytiriladi.</span>
+          <span className="xs mu">{hint ?? 'JPEG, PNG yoki WEBP, 5 MB gacha. Katta rasm yuklashdan oldin kichraytiriladi.'}</span>
           <div className="rw g8 wr">
-            <Button kind="sec" size="sm" loading={busy} onClick={() => input.current?.click()}><Icon name="img" size="s" /> {shown ? 'Almashtirish' : 'Rasm tanlash'}</Button>
-            {shown && <Button kind="gh" size="sm" onClick={() => onChange(picked ? null : 'remove')}>{picked ? 'Bekor qilish' : 'Olib tashlash'}</Button>}
+            {extra}
+            <Button kind="sec" size="sm" loading={busy} onClick={() => input.current?.click()}><Icon name="img" size="s" /> {shown ? 'Rasm bilan almashtirish' : 'Rasm tanlash'}</Button>
+            {shown && <Button kind="gh" size="sm" onClick={() => onChange(picked ? null : 'remove')}>{picked ? 'Bekor qilish' : removeLabel}</Button>}
           </div>
           {err && <span className="fe"><Icon name="alert" size="xs" />{err}</span>}
         </div>
@@ -213,7 +225,7 @@ function NewVideo({ sectionId, nextSort, onClose, onCreated }: { sectionId: stri
   )
 }
 
-function EditVideo({ v, sections, onClose, onSaved }: { v: AdminVideo; sections: AdminVideoSection[]; onClose: () => void; onSaved: (v: AdminVideo) => void }) {
+function EditVideo({ v, sections, onClose, onSaved, onPickFrame }: { v: AdminVideo; sections: AdminVideoSection[]; onClose: () => void; onSaved: (v: AdminVideo) => void; onPickFrame: () => void }) {
   const [f, setF] = useState({ title: v.title, desc: v.description ?? '', sort: String(v.sort_order), pub: v.is_published, section: v.section_id })
   const [img, setImg] = useState<ImgChoice>(null)
   const [pct, setPct] = useState<number | null>(null)
@@ -243,10 +255,76 @@ function EditVideo({ v, sections, onClose, onSaved }: { v: AdminVideo; sections:
           <Select label="Boʻlim" value={f.section} items={targets.map(s => [s.id, s.title] as [string, string])} onChange={x => set('section', x)} />
         </div>
         <div className="rw g12"><span className="gr st g4"><b>Nashr qilish</b><span className="sm mu">{v.status === 'ready' ? 'Bemorlar shu boʻlimda koʻradi.' : 'Video tayyor boʻlgach koʻrinadi.'}</span></span><Switch on={f.pub} onChange={x => set('pub', x)} label="Nashr qilish" /></div>
-        <ImageField label="Muqova (thumbnail)" current={v.thumbnail} value={img} onChange={setImg} />
+        <ImageField label="Thumbnail" current={v.thumbnail} value={img} onChange={setImg} removeLabel="Avtomatikka qaytarish"
+          hint={`Videodan kadr tanlang yoki rasm yuklang (JPEG, PNG, WEBP; 5 MB gacha). Tanlanmasa, ${AUTO_THUMB_SECOND}-soniyadagi kadr (qisqa videoda oʻrtadagisi) avtomatik qoʻyiladi.`}
+          extra={v.status === 'ready' && <Button kind="sec" size="sm" onClick={onPickFrame}><Icon name="video" size="s" /> Videodan kadr tanlash</Button>} />
         {pct !== null && <div className="st g4" role="progressbar" aria-label="Rasm yuklanmoqda" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span className="pbar"><i style={{ width: `${pct}%` }} /></span><span className="xs mu tn">Rasm yuklanmoqda · {pct}%</span></div>}
         {err && <Note tone="bad" icon="alert">{err}</Note>}
       </div>
+    </Overlay>
+  )
+}
+
+/* ---------- thumbnail from a frame of the video ---------- */
+/** One frame step: the server's renditions are 25–30 fps, so 1/25 s lands on the next frame or the one after. */
+const FRAME_S = 1 / 25
+/** 0:17.24 */
+const fineClock = (s: number) => `${clock(s)}.${String(Math.floor(((s % 1) + 1e-6) * 100)).padStart(2, '0')}`
+const pctOf = (x: number, of: number) => (of > 0 ? `${Math.min(100, Math.max(0, (x / of) * 100))}%` : '0%')
+
+/** The ready video with its player and a timeline: the admin goes to any moment and saves that frame as the thumbnail. */
+function ThumbPicker({ v, onClose, onSaved }: { v: AdminVideo; onClose: () => void; onSaved: (v: AdminVideo) => void }) {
+  const s = usePlayer()
+  const mine = s.id === v.id
+  const ready = mine && s.phase === 'ready'
+  const dur = mine && s.duration > 0 ? s.duration : v.duration_seconds ?? 0
+  const time = mine ? s.time : 0
+  const auto = autoThumbAt(dur || v.duration_seconds)
+  const [stage, setStage] = useState<'frame' | 'upload' | null>(null)
+  const [pct, setPct] = useState(0)
+  const [err, setErr] = useState<string | null>(null)
+  /* it opens at the automatic moment, so the admin sees what the thumbnail would be without a choice */
+  const placed = useRef(false)
+  useEffect(() => { if (ready && !placed.current) { placed.current = true; pausePlayer(); seekTo(auto) } }, [ready, auto])
+  const go = (t: number) => { pausePlayer(); seekTo(Math.max(0, Math.min(dur || t, t))) }
+  const save = async () => {
+    setErr(null); setStage('frame')
+    try {
+      const blob = await captureFrame()
+      setStage('upload'); setPct(0)
+      onSaved(await api.admin.videos.uploadThumbnail(v.id, new File([blob], 'thumbnail.jpg', { type: 'image/jpeg' }), setPct))
+      toast('Thumbnail saqlandi')
+      onClose()
+    } catch (e) { setErr(e instanceof Error && errorCode(e) === null ? e.message : errorText(e)) } finally { setStage(null) }
+  }
+  return (
+    <Overlay title="Thumbnail tanlash" onClose={onClose} width={920}
+      foot={<><Button kind="sec" onClick={onClose}>Bekor qilish</Button><Button loading={!!stage} disabled={!ready} onClick={save}><Icon name="img" size="s" /> Thumbnail sifatida saqlash</Button></>}>
+      <VideoPlayer videoId={v.id} title={v.title} compact />
+      <div className="avd-tl">
+        <input className="avd-scrub" type="range" min={0} max={Math.max(0.1, dur)} step={0.01} value={Math.min(time, Math.max(0.1, dur))} disabled={!ready}
+          onChange={e => go(Number(e.target.value))} aria-label="Kadr vaqti" aria-valuetext={fineClock(time)} style={{ '--pos': pctOf(time, dur) } as CSSProperties} />
+        {/* the label slides along with its point, so it never leaves the timeline at either end */}
+        <button type="button" className="avd-mark" style={{ left: pctOf(auto, dur), '--p': pctOf(auto, dur) } as CSSProperties} disabled={!ready} onClick={() => go(auto)} title="Avtomatik thumbnail shu kadrdan olinadi">Avto · {fineClock(auto)}</button>
+      </div>
+      <div className="avd-steps">
+        <Button kind="sec" size="sm" disabled={!ready} onClick={() => go(time - 1)}>−1 s</Button>
+        <Button kind="sec" size="sm" disabled={!ready} onClick={() => go(time - FRAME_S)} aria-label="Oldingi kadr"><Icon name="back" size="xs" /> Kadr</Button>
+        <b className="avd-now tn" aria-live="polite">{fineClock(time)}</b>
+        <Button kind="sec" size="sm" disabled={!ready} onClick={() => go(time + FRAME_S)} aria-label="Keyingi kadr">Kadr <Icon name="chev" size="xs" /></Button>
+        <Button kind="sec" size="sm" disabled={!ready} onClick={() => go(time + 1)}>+1 s</Button>
+      </div>
+      <div className="avd-cur">
+        <span className="avd-pick-img"><Cover src={v.thumbnail} icon="img" /></span>
+        <span className="st g4" style={{ minWidth: 0 }}>
+          <b className="sm">Hozirgi thumbnail</b>
+          <span className="xs mu">{v.thumbnail ? 'Siz tanlagan kadr avtomatik almashtirilmaydi.' : `Hali yoʻq: tanlanmasa, ${auto === AUTO_THUMB_SECOND ? `${AUTO_THUMB_SECOND}-soniyadagi` : 'oʻrtadagi'} kadr avtomatik qoʻyiladi.`}</span>
+        </span>
+      </div>
+      {stage === 'frame' && <Note icon="clock">Kadr olinmoqda: eng aniq sifat yuklanmoqda…</Note>}
+      {stage === 'upload' && <div className="st g4" role="progressbar" aria-label="Thumbnail yuklanmoqda" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span className="pbar"><i style={{ width: `${pct}%` }} /></span><span className="xs mu tn">Thumbnail yuklanmoqda · {pct}%</span></div>}
+      {err && <Note tone="bad" icon="alert">{err}</Note>}
+      <p className="xs mu2">Kerakli joyga oʻting (chiziq, «Kadr» tugmalari yoki pleyer bilan), keyin «Thumbnail sifatida saqlash»ni bosing. Watermark rasmga tushmaydi.</p>
     </Overlay>
   )
 }
@@ -274,9 +352,11 @@ function UploadLine({ u, onPick }: { u: UploadItem; onPick: () => void }) {
   )
 }
 
-function VideoRow({ v, up, onEdit, onPreview, onDelete, onPick, onReprocess, onPublish, busy }: {
+function VideoRow({ v, up, onEdit, onPreview, onFrame, onDelete, onPick, onReprocess, onPublish, busy, autoThumb }: {
   v: AdminVideo; up: UploadItem | undefined; busy: boolean
-  onEdit: () => void; onPreview: () => void; onDelete: () => void; onPick: () => void; onReprocess: () => void; onPublish: (on: boolean) => void
+  onEdit: () => void; onPreview: () => void; onFrame: () => void; onDelete: () => void; onPick: () => void; onReprocess: () => void; onPublish: (on: boolean) => void
+  /** the automatic thumbnail is being taken for this video right now */
+  autoThumb: boolean
 }) {
   const live = up && up.state !== 'done'
   /* while this tab sends the file, the row says so (the server's status is read again once it has arrived) */
@@ -303,10 +383,12 @@ function VideoRow({ v, up, onEdit, onPreview, onDelete, onPick, onReprocess, onP
           </div>
         )}
         {v.status === 'failed' && <Note tone="bad" icon="alert">{v.error || 'Video qayta ishlanmadi.'}{v.attempts > 0 && <span className="tn"> · urinish: {v.attempts}</span>}</Note>}
+        {autoThumb && <span className="xs mu avd-auto"><span className="avd-dot" />Thumbnail avtomatik olinmoqda: {v.duration_seconds != null && v.duration_seconds < AUTO_THUMB_SECOND ? 'oʻrtadagi kadr' : `${AUTO_THUMB_SECOND}-soniyadagi kadr`}…</span>}
         <span className="xs mu2 tn">{meta}</span>
       </span>
       <span className="adm-act">
         {v.status === 'ready' && <Button size="sm" onClick={onPreview}><Icon name="play" size="s" /> Koʻrish</Button>}
+        {v.status === 'ready' && <Button kind="sec" size="sm" onClick={onFrame}><Icon name="img" size="s" /> Kadr tanlash</Button>}
         {!live && (v.status === 'awaiting_upload' || v.status === 'uploading') && <Button size="sm" onClick={onPick}><Icon name="upload" size="s" /> {v.status === 'uploading' ? 'Davom ettirish' : 'Fayl yuklash'}</Button>}
         {v.status === 'failed' && <Button size="sm" disabled={busy} onClick={onReprocess}><Icon name="refresh" size="s" /> Qayta ishlash</Button>}
         {v.status === 'failed' && !live && <Button kind="sec" size="sm" onClick={onPick}><Icon name="upload" size="s" /> Yangi fayl</Button>}
@@ -328,7 +410,7 @@ export function AdminVideoSectionPage() {
   const [videos, setVideos] = useState<AdminVideo[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const uploads = useUploads(s => s.items)
-  const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'edit' | 'preview' | 'delete'; v: AdminVideo } | { kind: 'section' } | null>(null)
+  const [dlg, setDlg] = useState<{ kind: 'new' } | { kind: 'edit' | 'preview' | 'frame' | 'delete'; v: AdminVideo } | { kind: 'section' } | null>(null)
   const { busy, err: runErr, setErr: setRunErr, run } = useRun()
   const picker = useRef<HTMLInputElement>(null)
   const pickFor = useRef<string | null>(null)
@@ -365,6 +447,36 @@ export function AdminVideoSectionPage() {
     }, POLL_MS)
     return () => clearInterval(t)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* The automatic thumbnail: a ready video with none gets its 3rd-second frame (the middle of a shorter one), taken
+     here and sent through POST …/thumbnail/, because the server does not make one. One video at a time, once per
+     visit, never while a dialog is open, and only over an empty thumbnail: a chosen one is never replaced. A server
+     that starts making its own thumbnails simply leaves nothing for this to do. */
+  const autoTried = useRef(new Set<string>())
+  const autoRunning = useRef(false)
+  const [autoId, setAutoId] = useState<string | null>(null)
+  useEffect(() => {
+    if (autoRunning.current || dlg || !videos) return
+    const v = videos.find(x => x.status === 'ready' && !x.thumbnail && !autoTried.current.has(x.id))
+    if (!v) return
+    autoRunning.current = true
+    autoTried.current.add(v.id)
+    setAutoId(v.id)
+    void (async () => {
+      try {
+        await new Promise(r => setTimeout(r, 2000))
+        let fresh = await api.admin.videos.get(v.id)
+        if (fresh.status !== 'ready' || fresh.thumbnail) { put(fresh); return }
+        const blob = await grabFrame(v.id, autoThumbAt(fresh.duration_seconds), { auto: true })
+        fresh = await api.admin.videos.get(v.id)
+        if (fresh.thumbnail) { put(fresh); return } /* chosen in the meantime: it stays */
+        put(await api.admin.videos.uploadThumbnail(v.id, new File([blob], 'thumbnail-auto.jpg', { type: 'image/jpeg' })))
+      } catch { /* the next visit tries again */ } finally {
+        autoRunning.current = false
+        setAutoId(null)
+      }
+    })()
+  }, [videos, dlg, autoId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (id: string) => { pickFor.current = id; picker.current?.click() }
   const onFile = (f?: File) => {
@@ -419,16 +531,17 @@ export function AdminVideoSectionPage() {
         <div className="st g10">
           {sorted.map(v => (
             <VideoRow key={v.id} v={v} up={uploads[v.id]} busy={busy}
-              onEdit={() => setDlg({ kind: 'edit', v })} onPreview={() => setDlg({ kind: 'preview', v })} onDelete={() => setDlg({ kind: 'delete', v })}
-              onPick={() => pick(v.id)} onReprocess={() => reprocess(v)} onPublish={on => publish(v, on)} />
+              onEdit={() => setDlg({ kind: 'edit', v })} onPreview={() => setDlg({ kind: 'preview', v })} onFrame={() => setDlg({ kind: 'frame', v })} onDelete={() => setDlg({ kind: 'delete', v })}
+              onPick={() => pick(v.id)} onReprocess={() => reprocess(v)} onPublish={on => publish(v, on)} autoThumb={autoId === v.id} />
           ))}
         </div>
       )}
-      <Note icon="info">Fayl yuklangach server uni turli sifatlarga oʻgiradi; holat har 4 soniyada yangilanadi. Tayyor boʻlgach «Koʻrish» bilan tekshiring.</Note>
+      <Note icon="info">Fayl yuklangach server uni turli sifatlarga oʻgiradi; holat har 4 soniyada yangilanadi. Tayyor boʻlgach «Koʻrish» bilan tekshiring va «Kadr tanlash» bilan thumbnail tanlang (tanlanmasa, {AUTO_THUMB_SECOND}-soniyadagi kadr qoʻyiladi).</Note>
       <input ref={picker} type="file" accept={VIDEO_ACCEPT} hidden onChange={e => onFile(e.target.files?.[0])} />
 
       {dlg?.kind === 'new' && <NewVideo sectionId={sid} nextSort={nextSort} onClose={close} onCreated={put} />}
-      {dlg?.kind === 'edit' && <EditVideo v={dlg.v} sections={sections ?? (sec ? [sec] : [])} onClose={close} onSaved={v => { put(v); loadSec() }} />}
+      {dlg?.kind === 'edit' && <EditVideo v={dlg.v} sections={sections ?? (sec ? [sec] : [])} onClose={close} onSaved={v => { if (!v.thumbnail) autoTried.current.delete(v.id); put(v); loadSec() }} onPickFrame={() => setDlg({ kind: 'frame', v: dlg.v })} />}
+      {dlg?.kind === 'frame' && <ThumbPicker v={videos?.find(x => x.id === dlg.v.id) ?? dlg.v} onClose={close} onSaved={put} />}
       {dlg?.kind === 'section' && sec && <SectionForm s={sec} nextSort={sec.sort_order} onClose={close} onSaved={() => loadSec()} />}
       {dlg?.kind === 'preview' && (
         <Overlay title={dlg.v.title} onClose={close} width={900}>
