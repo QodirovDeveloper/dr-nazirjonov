@@ -15,6 +15,7 @@ import type { Playback } from '../api/types'
 import { freezeDevice } from './device'
 import { drawJpeg, settle, THUMB_WIDTH, thumbLevel } from './frameGrab'
 import { IS_APP } from './platform'
+import { guardScreen } from './secureScreen'
 
 export type PlayerPhase = 'idle' | 'loading' | 'ready' | 'busy' | 'offline' | 'error'
 export interface Quality { level: number; name: string; height: number }
@@ -128,6 +129,7 @@ export function openPlayer(box: HTMLElement, place: HTMLElement, id: string) {
   video = makeVideo()
   place.appendChild(video)
   slot = place
+  guardScreen(true) /* Android app: no screenshots or recordings while a lesson is open */
   set({ ...INITIAL, id, phase: 'loading' })
   void begin(id, 0, false)
 }
@@ -145,6 +147,7 @@ function drop() {
   hls = null
   if (video) { video.pause(); video.removeAttribute('src'); video.load(); video.remove() }
   video = null; frame = null; slot = null; playback = null; wantQuality = null; renewals = []; mediaFixes = 0; resumeAt = 0; attached = false; native = false
+  guardScreen(false)
   set(INITIAL)
 }
 
