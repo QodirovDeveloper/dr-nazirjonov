@@ -16,7 +16,7 @@ type NavItem = [string, string, IconName]
 function Pill({ on, group }: { on: boolean; group: string }) {
   return on ? <m.i className="npill" layoutId={group} transition={SPRING} aria-hidden="true" /> : null
 }
-const PATIENT_NAV: NavItem[] = [['/', 'Asosiy', 'home'], ['/consultations', 'Konsultatsiyalar', 'chat'], ['/records', 'Xulosalar', 'doc'], ['/profile', 'Profil', 'user']]
+const PATIENT_NAV: NavItem[] = [['/', 'Asosiy', 'home'], ['/consultations', 'Konsultatsiyalar', 'chat'], ['/records', 'Xulosalar', 'doc'], ['/videos', 'Videolar', 'video'], ['/profile', 'Profil', 'user']]
 /** The doctor's menu: four tabs on the phone, three rail items on wider screens (prototype NAV.docPh / docLp). */
 function doctorNav(dc: DeviceClass, chief: boolean): NavItem[] {
   if (dc === 'ph') return [['/doctor', chief ? 'Navbat' : 'Yoʻnaltirilgan', 'queue'], ['/doctor/active', 'Suhbatlar', 'chat'], ['/doctor/schedule', 'Klinika', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
@@ -29,6 +29,7 @@ function adminKey(path: string) { return ADMIN_NAV.slice(1).find(([to]) => path.
 function patientKey(path: string) {
   if (path.startsWith('/consultations') || path.startsWith('/clinic')) return '/consultations'
   if (path.startsWith('/records')) return '/records'
+  if (path.startsWith('/videos')) return '/videos'
   if (path.startsWith('/profile')) return '/profile'
   if (path === '/' || path.startsWith('/new') || path.startsWith('/pay')) return '/'
   return ''

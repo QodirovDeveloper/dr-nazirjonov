@@ -73,7 +73,8 @@ export function Voice({ url: given, file, local, seconds: known, out, seed }: { 
     })
   }
   useEffect(() => () => audio.current?.pause(), [])
-  const played = playing || pos > 0 ? Math.round(pos * bars) : out ? bars : 10
+  /* only what was actually listened to is coloured; a voice note nobody has played yet is all grey (it was 10 bars of 26) */
+  const played = playing || pos > 0 ? Math.round(pos * bars) : out ? bars : 0
   const busy = waiting || (!url && st.s === 'loading')
   return (
     <div className="voice">

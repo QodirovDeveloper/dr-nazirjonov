@@ -93,9 +93,9 @@ export function VideoSections() {
   else if (!list.length) body = <Empty icon="video" title="Hozircha video dars yoʻq" text="Darslar qoʻshilganda shu yerda chiqadi." />
   else body = <div className="vd-grid">{list.map(s => <SectionCard key={s.id} s={s} onOpen={() => nav(`/videos/${s.id}`)} />)}</div>
   return (
-    <Shell back="/" title="Video darslar">
+    <Shell title="Video darslar">
       <div className="st g16" style={padOf(dc)}>
-        {dc !== 'ph' && <h1 className="h1">Video darslar</h1>}
+        <h1 className="h1">Video darslar</h1>
         <p className="sm mu">Shifokorlarimizning video darslari: istalgan vaqtda, telefoningizda.</p>
         {body}
         {!!list?.some(s => s.price_tiyin > 0) && <Note icon="info">Hozircha barcha darslar ochiq.</Note>}

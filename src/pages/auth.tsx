@@ -168,7 +168,7 @@ export function StaffLogin() {
 export function Register() {
   const nav = useNavigate()
   const register = useAuth(s => s.register)
-  const [f, setF] = useState({ name: '', phone: '', birth: '', sex: 'male' as 'male' | 'female', pw: '', who: 'self' as 'self' | 'ward', by: 'parent' as 'parent' | 'guardian' | 'representative', consent: false })
+  const [f, setF] = useState({ name: '', phone: '', birth: '', sex: 'male' as 'male' | 'female', pw: '', pw2: '', who: 'self' as 'self' | 'ward', by: 'parent' as 'parent' | 'guardian' | 'representative', consent: false })
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [consentText, setConsentText] = useState(false)
@@ -181,6 +181,9 @@ export function Register() {
     const birth = parseBirth(f.birth)
     if (!birth) x.birth = 'Kun, oy va yilni tanlang.'
     if (f.pw.length < 8) x.pw = 'Parol kamida 8 belgidan iborat boʻlsin.'
+    /* the server takes one password: the second one only guards against a typo the user cannot see */
+    if (!f.pw2) x.pw2 = 'Parolni qayta kiriting.'
+    else if (f.pw2 !== f.pw) x.pw2 = 'Parollar mos kelmadi.'
     if (!f.consent) x.consent = 'Davom etish uchun rozilikni belgilang.'
     setErr(x)
     if (Object.keys(x).length) return
@@ -201,6 +204,7 @@ export function Register() {
         <BirthPicker label="Tugʻilgan sana" value={f.birth} onChange={v => set('birth', v)} error={err.birth} />
         <div className="fld"><span className="fl">Jins</span><Segmented label="Jins" items={[['male', 'Erkak'], ['female', 'Ayol']]} value={f.sex} onChange={v => set('sex', v)} /></div>
         <PasswordField label="Parol" value={f.pw} onChange={e => set('pw', e.target.value)} error={err.pw} hint="Kamida 8 belgi." autoComplete="new-password" />
+        <PasswordField label="Parolni tasdiqlang" value={f.pw2} onChange={e => set('pw2', e.target.value)} error={err.pw2} hint="Parolni qayta kiriting." autoComplete="new-password" />
         <div className="fld"><span className="fl">Kim uchun?</span><Segmented label="Kim uchun" items={[['self', 'Oʻzim uchun'], ['ward', 'Vasiyligimdagi shaxs']]} value={f.who} onChange={v => set('who', v)} /></div>
         {f.who === 'ward' && (
           <>

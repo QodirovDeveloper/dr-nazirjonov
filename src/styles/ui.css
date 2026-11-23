@@ -250,7 +250,7 @@
   .bub .who{display:block;font-size:12.5px;font-weight:600;color:var(--whoc,var(--signal-ink));margin-bottom:2px}
   .bub.out .who{color:inherit;opacity:.8}
   .dayc{align-self:center;font-size:12px;color:var(--ink-3);padding:4px 12px;border-radius:999px;background:var(--dayb,transparent);font-weight:600}
-  .voice{display:flex;align-items:center;gap:10px;min-width:220px}
+  .voice{display:flex;align-items:center;gap:10px;min-width:min(220px,100%)}
   .pl{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:0 0 36px;background:var(--plb,var(--signal));color:var(--plc,var(--on-signal))}
   .pl .i{width:15px;height:15px;margin-left:2px}
   .wave{display:flex;align-items:center;gap:2px;height:28px;flex:1;min-width:0;overflow:hidden}
@@ -908,6 +908,8 @@
   .bubw.in{align-self:flex-start;align-items:flex-start}
   .bubw .bub{max-width:100%}
   .lp .bubw{max-width:62%}
+  /* the doctor's chat is a 440 px side panel on laptops: 62% would squeeze bubbles to ~230 px and push photos out */
+  .lp .bpanel .bubw{max-width:84%}
   .bub.sel{box-shadow:0 0 0 2px var(--signal)!important}
   .bmenu{position:absolute;z-index:30;min-width:210px;animation:pop .14s ease-out}
   .bmenu.up{top:auto;bottom:calc(100% + 6px)}
@@ -927,7 +929,7 @@
   .bub.media{padding:4px}
   .bub.media .who{padding:4px 8px 2px}
   .bub.media .tm{margin:4px 8px 2px}
-  .fimg{position:relative;display:block;width:min(280px,64vw);max-height:340px;border:0;padding:0;margin:0;border-radius:calc(var(--radius-bubble) - 4px);overflow:hidden;background:var(--surface-2);color:var(--ink-2);cursor:zoom-in;font:inherit}
+  .fimg{position:relative;display:block;width:min(280px,64vw);max-width:100%;max-height:340px;border:0;padding:0;margin:0;border-radius:calc(var(--radius-bubble) - 4px);overflow:hidden;background:var(--surface-2);color:var(--ink-2);cursor:zoom-in;font:inherit}
   .fimg img{display:block;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none}
   .fimg.wait{cursor:progress}
   .fimg:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
