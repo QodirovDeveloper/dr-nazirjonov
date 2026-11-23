@@ -10,13 +10,14 @@ import { useAuth, useData } from '../stores/app'
 import { Icon, Spike, type IconName } from '../ui/Icon'
 import { Face, IconButton } from '../ui/kit'
 
-type NavItem = [string, string, IconName]
+/** path, label, icon, and a shorter label for the phone tab bar when the full one does not fit five tabs */
+type NavItem = [string, string, IconName, string?]
 
 /** The highlight behind the active menu item; it slides to the next item instead of jumping. */
 function Pill({ on, group }: { on: boolean; group: string }) {
   return on ? <m.i className="npill" layoutId={group} transition={SPRING} aria-hidden="true" /> : null
 }
-const PATIENT_NAV: NavItem[] = [['/', 'Asosiy', 'home'], ['/consultations', 'Konsultatsiyalar', 'chat'], ['/records', 'Xulosalar', 'doc'], ['/videos', 'Videolar', 'video'], ['/profile', 'Profil', 'user']]
+const PATIENT_NAV: NavItem[] = [['/', 'Asosiy', 'home'], ['/consultations', 'Konsultatsiyalar', 'chat', 'Suhbatlar'], ['/records', 'Xulosalar', 'doc'], ['/videos', 'Videolar', 'video'], ['/profile', 'Profil', 'user']]
 /** The doctor's menu: four tabs on the phone, three rail items on wider screens (prototype NAV.docPh / docLp). */
 function doctorNav(dc: DeviceClass, chief: boolean): NavItem[] {
   if (dc === 'ph') return [['/doctor', chief ? 'Navbat' : 'Yoʻnaltirilgan', 'queue'], ['/doctor/active', 'Suhbatlar', 'chat'], ['/doctor/schedule', 'Klinika', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
@@ -146,9 +147,9 @@ function TabBar() {
   const k = who.key(pathname)
   return (
     <nav className="tabbar" aria-label="Asosiy menyu">
-      {who.nav.map(([to, label, ic]) => (
-        <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}>
-          <Pill on={to === k} group="tab-pill" /><Icon name={ic} /><span>{label}</span>
+      {who.nav.map(([to, label, ic, short]) => (
+        <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined} aria-label={short ? label : undefined}>
+          <Pill on={to === k} group="tab-pill" /><Icon name={ic} /><span>{short ?? label}</span>
         </NavLink>
       ))}
     </nav>
