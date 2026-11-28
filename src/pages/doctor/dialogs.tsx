@@ -3,7 +3,7 @@ import { specLabel } from '../../lib/specialty'
 import { useEffect, useMemo, useState } from 'react'
 import { api, errorText, IS_MOCK, VISIT_TIMES } from '../../api'
 import type { DoctorCase, MedicalRecord, Outcome, RegistryEntry } from '../../api/types'
-import { sexText, visitBasis, visitState, VISIT_TEXT } from '../../lib/doctor'
+import { sexText, visitBasis, visitState, VISIT_TEXT, VISIT_UNPAID } from '../../lib/doctor'
 import { date, dateTime, initials, MONTH_NAMES, phone as fmtPhone, shortDate, time } from '../../lib/format'
 import { cap } from '../../lib/status'
 import { toast, useAuth } from '../../stores/app'
@@ -295,6 +295,7 @@ function VisitDialog({ id, onClose }: { id: string; onClose: () => void }) {
         <div><dt>Raqam</dt><dd className="num">{v.reg_number ?? '—'}</dd></div>
         <div style={{ gridColumn: '1/-1' }}><dt>Asos</dt><dd>{visitBasis(v)}</dd></div>
       </dl>
+      {st === 'pay' && <Note tone="warn" icon="card">{VISIT_UNPAID}</Note>}
     </Overlay>
   )
 }

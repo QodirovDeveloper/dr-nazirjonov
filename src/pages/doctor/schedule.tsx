@@ -2,12 +2,12 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import type { DoctorCase } from '../../api/types'
 import { Shell } from '../../layout/Shell'
-import { useNow, visitBasis, visitState, VISIT_TEXT } from '../../lib/doctor'
+import { useNow, visitBasis, visitState, VISIT_TEXT, VISIT_UNPAID } from '../../lib/doctor'
 import { useDevice } from '../../lib/device'
 import { DW, initials, longDate, shortDate, time } from '../../lib/format'
 import { useDoctor, useDoctorUi } from '../../stores/doctor'
 import { Icon } from '../../ui/Icon'
-import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, Skeleton } from '../../ui/kit'
+import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, Note, Skeleton } from '../../ui/kit'
 import { useVisitActions } from './parts'
 
 const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17]
@@ -79,6 +79,7 @@ export function Schedule() {
           <div style={{ gridColumn: '1/-1' }}><dt>Asos</dt><dd>{visitBasis(sel)}</dd></div>
         </dl>
         {st === 'wait' && <div className="st g8"><Button block onClick={() => start(sel.id)}><Icon name="check" size="s" /> Bemor keldi</Button><Button kind="sec" block onClick={() => show({ k: 'noshow', id: sel.id })}>Kelmadi</Button></div>}
+        {st === 'pay' && <Note tone="warn" icon="card">{VISIT_UNPAID}</Note>}
         {st === 'in' && <Button kind="sec" block onClick={() => work(sel.id)}>Ish maydoniga</Button>}
       </aside>
     ) : <aside className="card" style={{ alignSelf: 'start' }}><Empty icon="cal" title="Bu haftada koʻrik yoʻq" text="Qayta koʻrik sanasini xulosani imzolashda qoʻyasiz." /></aside>

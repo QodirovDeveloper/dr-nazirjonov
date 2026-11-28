@@ -45,14 +45,18 @@ export const inQueue = (c: DoctorCase) => c.kind === 'online' && c.status === 'p
 export const referredAway = (c: DoctorCase, meId: string) => c.referred && !!c.doctor && c.doctor.id !== meId
 export const isHot = (c: DoctorCase, now: number) => (inQueue(c) && waitMin(c, now) >= WAIT_HOT) || (c.patient_unseen_min ?? 0) >= UNSEEN_HOT
 
-export type VisitState = 'wait' | 'in' | 'fin' | 'noshow' | 'can'
+/** `pay`: the server opened the visit unpaid (the clinic follow-up service has a price), so it cannot be started yet. */
+export type VisitState = 'wait' | 'pay' | 'in' | 'fin' | 'noshow' | 'can'
 export function visitState(c: DoctorCase): VisitState {
+  if (c.status === 'pending_payment') return 'pay'
   if (c.status === 'in_progress') return 'in'
   if (c.status === 'completed') return 'fin'
   if (c.status === 'cancelled') return c.cancel_reason === 'no_show' ? 'noshow' : 'can'
   return 'wait'
 }
-export const VISIT_TEXT: Record<VisitState, string> = { wait: 'Kutilmoqda', in: 'Koʻrikda', fin: 'Yakunlandi', noshow: 'Kelmadi', can: 'Bekor qilindi' }
+export const VISIT_TEXT: Record<VisitState, string> = { wait: 'Kutilmoqda', pay: 'Toʻlov kutilmoqda', in: 'Koʻrikda', fin: 'Yakunlandi', noshow: 'Kelmadi', can: 'Bekor qilindi' }
+/** Why an unpaid visit has no "Bemor keldi" (the server refuses to start it: 409 invalid_transition). */
+export const VISIT_UNPAID = '«Klinikada qayta koʻrik» xizmati pullik qilib qoʻyilgan: bemor toʻlamaguncha koʻrikni boshlab boʻlmaydi. Bepul boʻlishi kerak boʻlsa, admin narxni 0 qiladi (Admin → Xizmatlar).'
 /** "12.11 onlayn · G44.2": the online conclusion a clinic visit follows. */
 export function visitBasis(c: DoctorCase) {
   if (!c.basis) return 'Qayta koʻrik'
