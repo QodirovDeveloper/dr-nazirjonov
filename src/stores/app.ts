@@ -3,6 +3,7 @@ import { api, errorCode, errorText, onServerEvent, onSessionExpired } from '../a
 import type { AdminMe, AppNotification, Consultation, DoctorMe, FileMeta, Message, Patient, RegisterInput } from '../api/types'
 import { clearFiles, rememberLocal } from '../lib/files'
 import { notifyMessage } from '../lib/notify'
+import { linkTelegram, TG, TG_KIND, telegramSignIn, tgErrorText } from '../lib/telegram'
 
 /* ---------- session: a patient, a doctor or the clinic admin ---------- */
 export type Role = 'patient' | 'doctor' | 'admin'
@@ -16,6 +17,8 @@ interface AuthState {
   login: (phone: string, password: string, totp?: string) => Promise<'ok' | 'totp'>
   staffLogin: (phone: string, password: string, totp?: string) => Promise<'ok' | 'totp'>
   adminLogin: (phone: string, password: string) => Promise<void>
+  /** Telegram Mini App: sign in with the password as the Mini App's account type, then link this Telegram (POST /me/telegram/). */
+  tgLink: (phone: string, password: string, totp?: string) => Promise<'ok' | 'totp'>
   register: (input: RegisterInput) => Promise<void>
   logout: () => Promise<void>
   setMe: (p: Patient) => void
@@ -33,6 +36,8 @@ export const useAuth = create<AuthState>((set) => ({
   doctor: null,
   admin: null,
   boot: async () => {
+    /* Telegram Mini App: the saved session or the bot's initData signs in first (lib/telegram.ts) */
+    if (TG) await telegramSignIn()
     const type = api.auth.sessionType()
     try {
       if (type === 'patient') { set({ status: 'in', role: 'patient', me: await api.me.get(), doctor: null }); return }
@@ -57,7 +62,22 @@ export const useAuth = create<AuthState>((set) => ({
     await api.auth.adminLogin(phone, password)
     set({ status: 'in', role: 'admin', admin: await api.admin.me(), me: null, doctor: null })
   },
-  register: async (input) => { await api.auth.register(input); set({ status: 'in', role: 'patient', me: await api.me.get(), doctor: null }) },
+  tgLink: async (phone, password, totp) => {
+    const doctor = TG_KIND === 'doctor'
+    const r = doctor ? await api.auth.doctorLogin(phone, password, totp) : await api.auth.login(phone, password, totp)
+    if ('totp_required' in r) return 'totp'
+    /* not linked, not signed in: the next open would ask again anyway */
+    try { await linkTelegram(password) } catch (e) { await api.auth.logout().catch(() => undefined); throw e }
+    if (doctor) set({ status: 'in', role: 'doctor', doctor: await api.doctor.me(), me: null })
+    else set({ status: 'in', role: 'patient', me: await api.me.get(), doctor: null })
+    return 'ok'
+  },
+  register: async (input) => {
+    await api.auth.register(input)
+    /* registered inside the Mini App: link this Telegram with the new password; if that fails, the profile offers it again */
+    if (TG) { try { await linkTelegram(input.password) } catch (e) { toast(tgErrorText(e), 'bad') } }
+    set({ status: 'in', role: 'patient', me: await api.me.get(), doctor: null })
+  },
   logout: async () => {
     await api.auth.logout()
     useData.getState().clear()

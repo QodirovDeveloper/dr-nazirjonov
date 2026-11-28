@@ -6,7 +6,7 @@
 import type {
   AdminDoctor, AdminDoctorInput, AdminMe, AdminPatient, AdminPayment, AdminService, AdminServicePatch, ApiError, AppNotification, CasePatient, Consultation, ConsultationStatus, Doctor, DoctorCase, DoctorMe, DoctorQueue,
   FileMeta, MedicalRecord, Message, Outcome, Patient, Payment, PaymentProvider, RecordDraft, RecordVersion,
-  RegisterInput, RegistryEntry, RegistryFilter, ReportSummary, ResetCode, Service, ServerEvent, Session,
+  RegisterInput, RegistryEntry, RegistryFilter, ReportSummary, ResetCode, Service, ServerEvent, Session, TelegramAccount, TelegramStatus,
   AdminVideo, AdminVideoSection, Playback, VideoInput, VideoItem, VideoPatch, VideoSection, VideoSectionDetail, VideoSectionInput, VideoStatus,
 } from '../types'
 import { AMEND_WINDOW_MS, VIDEO_MAX_BYTES } from '../types'
@@ -63,6 +63,8 @@ interface VideoRow extends AdminVideo {
 /** One device watching: the stream token, its end, and the last request seen (the two-device rule counts recent ones). */
 interface StreamRow { account: string; device: string; video_id: string; token: string; expires_at: number; seen_at: number }
 interface UploadRow { id: string; video_id: string; length: number; offset: number; created_at: number; probed_seconds: number | null }
+/** A Telegram user tied to a clinic account (one per account and bot); doctors confirm with the password every 30 days. */
+interface TgLinkRow { account_type: TelegramAccount; account_id: string; tg_user_id: number; notify: boolean; can_write: boolean; confirmed_at: number }
 interface DB {
   v: 3
   services: ServiceRow[]
@@ -83,6 +85,7 @@ interface DB {
   videos: VideoRow[]
   streams: StreamRow[]
   uploads: UploadRow[]
+  tg_links: TgLinkRow[]
 }
 
 const iso = (t: number) => new Date(t).toISOString()
@@ -99,7 +102,7 @@ function seed(): DB {
     services: SERVICE_SEED.map(s => ({ ...s, ikpu_code: s.kind === 'online' ? '10801001002000000' : null, package_code: s.kind === 'online' ? '1501455' : null, vat_percent: 0, created_at: iso(now - 90 * DAY), updated_at: iso(now - 90 * DAY) })),
     admins: [{ id: 'adm-1', full_name: 'Klinika admini', phone: TEST_ADMIN.phone, password: TEST_ADMIN.password }],
     patients: [], doctors: DOCTOR_SEED.map(d => ({ ...d, password: 'parol1234', totp_enabled: false })), consultations: [], messages: [], payments: [],
-    records: [], notifications: [], reg_counter: 131, next_msg_id: 1, failed_logins: [], read_due: [], doctor_seen_at: 0,
+    records: [], notifications: [], reg_counter: 131, next_msg_id: 1, failed_logins: [], read_due: [], doctor_seen_at: 0, tg_links: [],
     ...seedVideos(now),
   }
   /* sign-up dates spread over the last ~3 months, so the admin's "new patients" figure is not empty */
@@ -328,8 +331,8 @@ let db: DB = load()
 function load(): DB {
   try {
     const raw = localStorage.getItem(LS_DB)
-    /* a saved database from before the video lessons gets the sample lessons; everything else stays */
-    if (raw) { const d = JSON.parse(raw) as DB; if (d && d.v === 3) return d.video_sections ? d : { ...d, ...seedVideos(Date.now()) } }
+    /* a saved database from before the video lessons gets the sample lessons (and before Telegram, no links); everything else stays */
+    if (raw) { const d = JSON.parse(raw) as DB; if (d && d.v === 3) { d.tg_links ??= []; return d.video_sections ? d : { ...d, ...seedVideos(Date.now()) } } }
   } catch { /* storage blocked: fall back to fresh data */ }
   const fresh = seed()
   try { localStorage.setItem(LS_DB, JSON.stringify(fresh)) } catch { /* private mode */ }
@@ -362,7 +365,36 @@ function session(): Who | null {
     return m ? { type: m[1] as Who['type'], id: m[2] } : null
   } catch { return null }
 }
-function setSession(w: Who | null) { try { if (w) loginStore().setItem(SS_TOKEN, `mock:${w.type}:${w.id}`); else loginStore().removeItem(SS_TOKEN) } catch { /* ignore */ } }
+function setSession(w: Who | null) {
+  try { if (w) loginStore().setItem(SS_TOKEN, `mock:${w.type}:${w.id}`); else loginStore().removeItem(SS_TOKEN) } catch { /* ignore */ }
+  const t = w ? `mock:${w.type}:${w.id}` : null
+  tokenListeners.forEach(fn => { try { fn(t) } catch { /* a listener's failure is its own */ } })
+}
+/* The Telegram Mini App keeps the mock session in CloudStorage, as it keeps the real refresh token. */
+const tokenListeners = new Set<(token: string | null) => void>()
+export function onMockToken(fn: (token: string | null) => void) { tokenListeners.add(fn); return () => { tokenListeners.delete(fn) } }
+
+/* ---------- Telegram Mini App ---------- */
+const TG_BOT: Record<TelegramAccount, string> = { patient: 'drnazirjonovbot', doctor: 'drnazirjonov_bot' }
+const TG_STALE = 'Telegram maʼlumoti eskirgan. Mini Appni yopib, qayta oching.'
+/** The Telegram user id in initData. The mock trusts the string; the server checks the bot's signature and that it is under an hour old. */
+function tgUser(initData: string): number | null {
+  try {
+    const q = new URLSearchParams(initData)
+    const auth = Number(q.get('auth_date'))
+    const user = JSON.parse(q.get('user') ?? 'null') as { id?: unknown } | null
+    if (!q.get('hash') || !auth || Date.now() / 1000 - auth > 3600 || typeof user?.id !== 'number') return null
+    return user.id
+  } catch { return null }
+}
+function tgMe(): { type: TelegramAccount; id: string } {
+  const s = session()
+  if (s?.type === 'patient') { me(); return { type: 'patient', id: s.id } }
+  if (s?.type === 'doctor') { meDoctor(); return { type: 'doctor', id: s.id } }
+  return fail(s ? 403 : 401, s ? 'forbidden' : 'not_authenticated', s ? 'Admin Telegram orqali kirmaydi.' : 'Qayta kiring.')
+}
+const tgLinkOf = (s: { type: TelegramAccount; id: string }) => db.tg_links.find(l => l.account_type === s.type && l.account_id === s.id)
+const tgStatus = (l: TgLinkRow | undefined, type: TelegramAccount): TelegramStatus => ({ linked: !!l, notify: l?.notify ?? false, can_write: l?.can_write ?? false, bot_username: TG_BOT[type] })
 function me(): PatientRow {
   const s = session()
   const p = s?.type === 'patient' ? db.patients.find(x => x.id === s.id) : null
@@ -835,6 +867,54 @@ export const mock = {
     }),
     sessionType: (): 'patient' | 'doctor' | 'admin' | null => session()?.type ?? null,
   },
+  /** Telegram Mini App ("Telegram" in openapi.json). */
+  telegram: {
+    /** Mini App opened: the saved token first (the real app sends its refresh token), else initData —
+     *  404 telegram_not_linked (patient), 401 telegram_relogin_required (doctor: not linked or 30 days since the password), 401 invalid_telegram_data. */
+    signIn: (account: TelegramAccount, initData: string, saved: string | null) => call((): Session => {
+      const m = saved?.match(/^mock:(patient|doctor):(.+)$/)
+      if (m && m[1] === account) {
+        const ok = account === 'patient' ? db.patients.some(p => p.id === m[2] && p.is_active) : db.doctors.some(d => d.id === m[2] && d.is_active)
+        if (ok) { setSession({ type: account, id: m[2] }); return { account_type: account, access_token: 'mock' } }
+      }
+      const tgId = tgUser(initData) ?? fail(401, 'invalid_telegram_data', TG_STALE)
+      const link = db.tg_links.find(l => l.account_type === account && l.tg_user_id === tgId)
+      if (!link) return account === 'patient' ? fail(404, 'telegram_not_linked', 'Telegram hisobingizga ulanmagan.') : fail(401, 'telegram_relogin_required', 'Shifokor hisobingiz bilan kiring.')
+      if (account === 'doctor' && Date.now() - link.confirmed_at > 30 * DAY) fail(401, 'telegram_relogin_required', 'Xavfsizlik uchun 30 kunda bir marta parol bilan kiring.')
+      const acc = account === 'patient' ? db.patients.find(p => p.id === link.account_id) : db.doctors.find(d => d.id === link.account_id)
+      if (!acc) return fail(404, 'telegram_not_linked', 'Telegram hisobingizga ulanmagan.')
+      if (!acc.is_active) fail(403, account === 'patient' ? 'account_closed' : 'account_inactive', account === 'patient' ? 'Hisob yopilgan. Qayta ochish uchun klinikaga murojaat qiling.' : 'Hisob faol emas. Admin bilan bogʻlaning.')
+      setSession({ type: account, id: link.account_id })
+      if (account === 'doctor') db.doctor_seen_at = Date.now()
+      return { account_type: account, access_token: 'mock' }
+    }),
+    /** What the Mini App keeps in CloudStorage (the real one keeps the refresh token). */
+    token: (): string | null => { const s = session(); return s ? `mock:${s.type}:${s.id}` : null },
+    /** GET /me/telegram/ */
+    status: () => call((): TelegramStatus => { const s = tgMe(); return tgStatus(tgLinkOf(s), s.type) }, 120),
+    /** POST /me/telegram/ — the password again (no TOTP); one Telegram per account, one account per Telegram and bot. */
+    link: (initData: string, password: string) => call((): TelegramStatus => {
+      const s = tgMe()
+      const acc = s.type === 'patient' ? db.patients.find(p => p.id === s.id) : db.doctors.find(d => d.id === s.id)
+      if (!acc || acc.password !== password) fail(401, 'invalid_credentials', 'Parol notoʻgʻri.')
+      const tgId = tgUser(initData) ?? fail(401, 'invalid_telegram_data', TG_STALE)
+      if (db.tg_links.some(l => l.account_type === s.type && l.tg_user_id === tgId && l.account_id !== s.id)) fail(409, 'telegram_already_linked', 'Bu Telegram boshqa hisobga ulangan.')
+      const old = tgLinkOf(s)
+      if (old) Object.assign(old, { tg_user_id: tgId, confirmed_at: Date.now() })
+      else db.tg_links.push({ account_type: s.type, account_id: s.id, tg_user_id: tgId, notify: true, can_write: false, confirmed_at: Date.now() })
+      return tgStatus(tgLinkOf(s), s.type)
+    }),
+    /** PATCH /me/telegram/ — bot messages on or off; can_write after requestWriteAccess. */
+    update: (p: { notify?: boolean; can_write?: boolean }) => call((): TelegramStatus => {
+      const s = tgMe()
+      const l = tgLinkOf(s) ?? fail(404, 'telegram_not_linked', 'Telegram ulanmagan.')
+      if (p.notify !== undefined) l.notify = p.notify
+      if (p.can_write !== undefined) l.can_write = p.can_write
+      return tgStatus(l, s.type)
+    }),
+    /** DELETE /me/telegram/ */
+    unlink: () => call(() => { const s = tgMe(); db.tg_links = db.tg_links.filter(l => l !== tgLinkOf(s)); return { ok: true } }),
+  },
   me: {
     get: () => call(() => patientOut(me()), 150),
     update: (patch: { full_name: string; birth_date: string }) => call(() => { const p = me(); p.full_name = patch.full_name.trim(); p.birth_date = patch.birth_date; return patientOut(p) }),
@@ -1252,6 +1332,14 @@ export const mock = {
       const ok = account_type === 'patient' ? db.patients.some(p => p.id === account_id) : db.doctors.some(d => d.id === account_id)
       if (!ok) fail(404, 'not_found', 'Hisob topilmadi.')
       return { code: TEST_LOGIN.resetCode, expires_at: iso(Date.now() + 15 * MIN), account_type, account_id }
+    }),
+    /** DELETE /admin/telegram-links/{type}/{id}/ — 404 when the account has no Telegram link. */
+    telegramUnlink: (account_type: 'patient' | 'doctor', account_id: string) => call(() => {
+      meAdmin()
+      const n = db.tg_links.length
+      db.tg_links = db.tg_links.filter(l => !(l.account_type === account_type && l.account_id === account_id))
+      if (db.tg_links.length === n) fail(404, 'telegram_not_linked', 'Bu hisob Telegramga ulanmagan.')
+      return { ok: true }
     }),
     /** Video lessons (Admin: video darslar): sections, videos, images, and the tus upload target. */
     videos: {

@@ -65,6 +65,26 @@ npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.a
 - **Admin** (`src/pages/adminVideos.tsx`): boʻlim (rasm, narx, tartib, yashirish), video (nom, tavsif, thumbnail, nashr, boshqa boʻlimga koʻchirish, oʻchirish). Thumbnail: «Kadr tanlash» — pleyer va vaqt chizigʻi bilan videoning istalgan kadri, «Thumbnail sifatida saqlash»; tanlanmasa, 3-soniyadagi kadr (3 soniyadan qisqa videoda oʻrtasi) avtomatik qoʻyiladi, admin tanlagani almashtirilmaydi. Fayl tus bilan yuklanadi (`src/lib/videoUpload.ts`): 20 MB boʻlaklar, har soʻrovda yangi token, internet uzilsa qolgan joyidan davom etadi, 5 GB gacha. Holat har 4 soniyada `GET /admin/videos/{id}/` bilan yangilanadi; tayyor videoni «Koʻrish» bilan tekshirish mumkin.
 - **Mock**: kichik shifrlangan HLS namunasi `public/mock-hls/` da (`python scripts/make_mock_hls.py <ffmpeg>`), mock uni video uzunligigacha takrorlaydi; token, ikki qurilma qoidasi va tus ham serverdagidek.
 
+## Telegram Mini App
+
+- Ikki bot — ikki Mini App, bitta saytning oʻzi:
+  - bemorlar: @drnazirjonovbot → `https://dr-nazirjonov.vercel.app/tg/patient`;
+  - shifokorlar: @drnazirjonov_bot → `https://dr-nazirjonov.vercel.app/tg/doctor`.
+  - Admin Mini App orqali kirmaydi.
+- **Kirish tartibi:**
+  - Birinchi marta telefon va parol soʻraladi, Telegram hisobga ulanadi.
+  - Keyin ilova Telegramda parolsiz ochiladi.
+  - Shifokordan parol 30 kunda bir marta qayta soʻraladi.
+  - Ulangach, bot yozishi uchun ruxsat soʻraladi.
+- **Profil → Telegram:**
+  - ulanish holati;
+  - Telegramdan xabarnoma (yoqish/oʻchirish);
+  - bot uchun ruxsat;
+  - «Telegramni uzish».
+- **Admin:** bemor yoki shifokor qatorida «Telegramni uzish». Foydalanuvchi barcha qurilmalardan chiqariladi.
+- **Kod:** `src/lib/telegram.ts` (kirish, CloudStorage, ruxsat), `src/pages/telegram.tsx` (sahifalar).
+- **Lokal sinov:** mock rejimda `http://localhost:5650/tg/patient?tgshim` (shifokor: `/tg/doctor?tgshim=42`). Telegram oʻrnini `src/lib/tgShim.ts` bosadi, u faqat dev rejimda bor. Haqiqiy kirishni faqat saytni joylagandan keyin Telegramning oʻzida tekshirish mumkin.
+
 ## Real serverda hali yoʻq yoki kutilayotgan narsalar
 
 - **Toʻlov:** xizmatga IKPU kodi va qadoq kodi qoʻyilmaguncha server `fiscal_data_missing` qaytaradi. Admin → Xizmatlar sahifasida kiritiladi.

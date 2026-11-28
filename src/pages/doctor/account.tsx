@@ -14,6 +14,8 @@ import { Avatar, Button, Empty, ErrorBlock, Note, Skeleton } from '../../ui/kit'
 import { Overlay } from '../../ui/Overlay'
 import { PhotoUpload } from '../../ui/PhotoUpload'
 import { ThemeRow } from '../misc'
+import { TelegramSection } from '../telegram'
+import { TG } from '../../lib/telegram'
 
 const NOTIF_ICON: Record<AppNotification['type'], IconName> = {
   'payment.paid': 'queue', 'message.new': 'chat', 'consultation.referred': 'refer', 'visit.reminder': 'cal', 'consultation.accepted': 'check', 'record.signed': 'doc',
@@ -107,7 +109,7 @@ export function DoctorProfile() {
       onDelete={async () => { useAuth.setState({ doctor: await api.doctor.deletePhoto() }) }} />
   )
   const head = <div className="rw g16"><Avatar ini={initials(me.full_name)} src={me.image} size="xl" /><div className="st g4"><b className="h2">{me.full_name}</b><span className="sm mu">{sub}</span></div></div>
-  const sections = <>{sec('Profil rasmi', photo)}{sec('Shaxsiy maʼlumotlar', info)}{sec('Parol', security)}{sec('Koʻrinish', <ThemeRow />)}</>
+  const sections = <>{sec('Profil rasmi', photo)}{sec('Shaxsiy maʼlumotlar', info)}{sec('Parol', security)}{sec('Koʻrinish', <ThemeRow />)}{sec('Telegram', <TelegramSection role="doctor" />)}</>
   return (
     <Shell title="Profil">
       {dc === 'lp'
@@ -115,7 +117,9 @@ export function DoctorProfile() {
         : <div className="st g16" style={dc === 'tb' ? { padding: '28px 18px 30px', maxWidth: 620, margin: '0 auto' } : { padding: '6px 18px 30px' }}>{head}{sections}{test}{out}</div>}
       {dlg === 'logout' && (
         <Overlay title="Chiqasizmi?" onClose={close} foot={<><Button kind="sec" onClick={close}>Qolish</Button><Button loading={busy} onClick={() => run(async () => { await logout(); nav('/staff/login', { replace: true }) })}>Chiqish</Button></>}>
-          <p className="mu">Bu qurilmaga bildirishnoma kelmaydi. Qayta kirish uchun telefon va parol kerak boʻladi.</p>
+          <p className="mu">{TG
+            ? 'Ish joyini Telegramda qayta ochsangiz, u yana oʻzi kiradi. Butunlay toʻxtatish uchun Profil → Telegram boʻlimida “Telegramni uzish”ni bosing.'
+            : 'Bu qurilmaga bildirishnoma kelmaydi. Qayta kirish uchun telefon va parol kerak boʻladi.'}</p>
         </Overlay>
       )}
     </Shell>

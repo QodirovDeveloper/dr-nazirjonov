@@ -5,6 +5,7 @@ import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { askNotify, useNotifyPerm } from '../lib/notify'
 import { IS_APP } from '../lib/platform'
+import { TG } from '../lib/telegram'
 import { birthText, date, initials, longDate, parseBirth, phone as fmtPhone, som, time, weekday } from '../lib/format'
 import { CHIP, CLINIC_PHONE } from '../lib/status'
 import { specialtyOf } from '../lib/specialty'
@@ -14,6 +15,7 @@ import { Icon } from '../ui/Icon'
 import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Face, Field, MonthCalendar, Note, Skeleton, Switch, DateTile } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { notifView, useConsultations, useOnlineService } from './common'
+import { TelegramSection } from './telegram'
 
 
 export function PushPrompt() {
@@ -119,7 +121,7 @@ export function Notifications() {
     <Shell back={dc === 'ph' ? '/' : undefined} title="Bildirishnomalar">
       <div className="st g16" style={dc === 'ph' ? { padding: '4px 18px 24px' } : { padding: '32px 40px', maxWidth: 820, margin: '0 auto' }}>
         {dc !== 'ph' && <h1 className="h1">Bildirishnomalar</h1>}
-        {perm && perm !== 'granted' && <div className="note warn"><Icon name="bell" size="s" /><span className="gr">Bildirishnomalar oʻchirilgan. Shifokor javobini kechikib bilasiz.</span><Button kind="sec" size="xs" onClick={() => nav('/push')}>Yoqish</Button></div>}
+        {!TG && perm && perm !== 'granted' && <div className="note warn"><Icon name="bell" size="s" /><span className="gr">Bildirishnomalar oʻchirilgan. Shifokor javobini kechikib bilasiz.</span><Button kind="sec" size="xs" onClick={() => nav('/push')}>Yoqish</Button></div>}
         {rows}
         <p className="xs mu2">Telefon ekranidagi bildirishnomada tibbiy maʼlumot koʻrsatilmaydi.</p>
       </div>
@@ -221,7 +223,8 @@ export function Profile() {
       <div className="rw g12"><span className="gr st g4"><b>Parol</b><span className="sm mu">Parolni unutsangiz, klinika admini bir martalik kod beradi.</span></span></div>
     </>
   )
-  const notif = (
+  /* inside the Telegram Mini App there is no browser notification: the bot writes instead (the Telegram block) */
+  const notif = TG ? <ThemeRow /> : (
     <>
       <ThemeRow />
       <div className="rw g12"><span className="gr st g4"><b>Bildirishnomalar</b><span className="sm mu">Yangi xabar, xulosa va eslatma</span></span><Switch on={perm === 'granted'} label="Bildirishnomalar" onChange={() => nav('/push')} /></div>
@@ -253,7 +256,7 @@ export function Profile() {
     </div>
   )
   const head = <div className="rw g16"><Avatar ini={initials(me.full_name)} size="xl" /><div className="st g4"><b className="h2">{me.full_name}</b><span className="sm mu">Bemor</span></div></div>
-  const sections = <>{sec('Shaxsiy maʼlumotlar', info)}{sec('Parol', security)}{sec('Bildirishnomalar', notif)}{sec('Hujjatlar', docs)}</>
+  const sections = <>{sec('Shaxsiy maʼlumotlar', info)}{sec('Parol', security)}{sec(TG ? 'Koʻrinish' : 'Bildirishnomalar', notif)}{sec('Telegram', <TelegramSection role="patient" />)}{sec('Hujjatlar', docs)}</>
   return (
     <Shell title="Profil">
       {dc === 'lp'
@@ -276,7 +279,9 @@ export function Profile() {
       )}
       {dlg === 'logout' && (
         <Overlay title="Chiqasizmi?" onClose={close} foot={<><Button kind="sec" onClick={close}>Qolish</Button><Button loading={busy} onClick={() => run(async () => { await logout(); nav('/login', { replace: true }) })}>Chiqish</Button></>}>
-          <p className="mu">Bu telefonga bildirishnoma kelmaydi. Qayta kirish uchun telefon va parol kerak boʻladi.</p>
+          <p className="mu">{TG
+            ? 'Ilovani Telegramda qayta ochsangiz, u yana oʻzi kiradi. Butunlay toʻxtatish uchun Profil → Telegram boʻlimida “Telegramni uzish”ni bosing.'
+            : 'Bu telefonga bildirishnoma kelmaydi. Qayta kirish uchun telefon va parol kerak boʻladi.'}</p>
         </Overlay>
       )}
       {dlg === 'close' && (

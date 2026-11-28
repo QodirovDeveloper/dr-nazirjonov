@@ -4,6 +4,7 @@ import { BackButton } from './lib/BackButton'
 import { NotifyTaps } from './lib/notify'
 import { useDevice } from './lib/device'
 import { IS_APP } from './lib/platform'
+import { TG, TG_KIND, useTgGate } from './lib/telegram'
 import { useTheme } from './lib/theme'
 import { AdminDashboard, AdminDoctors, AdminPatients, AdminPayments, AdminProfile, AdminServices } from './pages/admin'
 import { AdminVideoSectionPage, AdminVideoSections } from './pages/adminVideos'
@@ -19,6 +20,7 @@ import { Home } from './pages/home'
 import { ClinicVisit, DoctorPage, Doctors, Notifications, Profile, PushPrompt } from './pages/misc'
 import { NewConsultation, PaymentResult } from './pages/newConsultation'
 import { RecordPage, Records } from './pages/records'
+import { TgGateScreen, TgLink, TgOutside } from './pages/telegram'
 import { VideoSectionPage, VideoSections, VideoWatch } from './pages/videos'
 import { useAuth, useData, type Role } from './stores/app'
 import { useDoctor } from './stores/doctor'
@@ -70,7 +72,8 @@ export default function App() {
   const status = useAuth(s => s.status)
   const role = useAuth(s => s.role)
   const boot = useAuth(s => s.boot)
-  useEffect(() => { boot() }, [boot])
+  const gate = useTgGate(s => s.gate)
+  useEffect(() => { if (!TG_KIND || TG) boot() }, [boot])
   useEffect(() => {
     if (status !== 'in' || role === 'admin') return
     const d = useData.getState()
@@ -78,19 +81,22 @@ export default function App() {
     if (role === 'patient') d.loadConsultations()
     if (role === 'doctor') useDoctor.getState().load()
   }, [status, role])
+  /* Telegram Mini App (lib/telegram.ts): /tg/... outside Telegram, or an open that could not sign in */
+  const tgScreen = TG_KIND && !TG ? <TgOutside /> : TG && status === 'guest' && (gate === 'reopen' || gate === 'error') ? <TgGateScreen /> : null
   return (
-    <div className={`viewport ${dc}${theme === 'dark' ? ' dark' : ''}`}>
+    <div className={`viewport ${dc}${theme === 'dark' ? ' dark' : ''}${TG ? ' tg' : ''}`}>
       <IconSprite />
       <NotifyTaps />
       <BackButton home={status === 'in' && role ? HOME[role] : '/login'} />
-      {status === 'unknown' ? null : (
+      {tgScreen ?? (status === 'unknown' ? null : (
         <Routes>
-          <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+          {/* inside the Mini App both sign-in pages are the Telegram one: the password once, then Telegram is linked */}
+          <Route path="/login" element={<GuestOnly>{TG ? <TgLink /> : <Login />}</GuestOnly>} />
           <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
           <Route path="/reset" element={<GuestOnly><Reset /></GuestOnly>} />
-          <Route path="/staff/login" element={<GuestOnly><StaffLogin /></GuestOnly>} />
-          {/* Admin works on the website only; the phone app leaves these pages out. */}
-          {!IS_APP && <>
+          <Route path="/staff/login" element={<GuestOnly>{TG ? <TgLink /> : <StaffLogin />}</GuestOnly>} />
+          {/* Admin works on the website only; the phone app and the Telegram Mini App leave these pages out. */}
+          {!IS_APP && !TG && <>
             <Route path="/admin/login" element={<GuestOnly><AdminLogin /></GuestOnly>} />
             <Route path="/admin" element={<AdminOnly><AdminDashboard /></AdminOnly>} />
             <Route path="/admin/doctors" element={<AdminOnly><AdminDoctors /></AdminOnly>} />
@@ -127,7 +133,7 @@ export default function App() {
           <Route path="/doctor/profile" element={<DoctorOnly><DoctorProfile /></DoctorOnly>} />
           <Route path="*" element={<Fallback />} />
         </Routes>
-      )}
+      ))}
       {status === 'in' && role === 'doctor' && <DoctorDialogs />}
       <Toast />
     </div>

@@ -12,7 +12,7 @@ import { BirthPicker, Button, Checkbox, Field, IconButton, Note, Otp, PasswordFi
 import { Overlay } from '../ui/Overlay'
 
 /** The server answers "code needed" only for accounts with two-step sign-in, which this app no longer offers. */
-const TOTP_OFF = 'Bu hisobda ikki bosqichli himoya yoqilgan. Uni oʻchirish uchun klinika adminiga murojaat qiling.'
+export const TOTP_OFF = 'Bu hisobda ikki bosqichli himoya yoqilgan. Uni oʻchirish uchun klinika adminiga murojaat qiling.'
 
 type Steps = [string, string][]
 const PATIENT_STEPS: Steps = [['Shikoyatingizni yozasiz', '1–3 gap kifoya'], ['Payme yoki Click orqali toʻlaysiz', 'Karta raqami bizga kelmaydi'], ['Bosh shifokor yozishadi', 'Kerak boʻlsa, mutaxassis qoʻshiladi']]

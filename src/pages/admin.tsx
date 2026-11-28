@@ -2,7 +2,7 @@
    Only what the backend offers under /admin/ (openapi.json); no medical data is shown here. */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { api, errorText, IS_MOCK } from '../api'
+import { api, errorStatus, errorText, IS_MOCK } from '../api'
 import type { AdminDoctor, AdminPatient, AdminPayment, AdminService, ReportSummary, ResetCode, Specialty } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
@@ -75,6 +75,34 @@ function ResetCodeDialog({ who, onClose }: { who: { type: 'patient' | 'doctor'; 
           </div>
         )}
         {code && <Note icon="phone">Kodni bemorning oʻziga telefon orqali ayting. SMS yuborilmaydi.</Note>}
+        {err && <Note tone="bad" icon="alert">{err}</Note>}
+      </div>
+    </Overlay>
+  )
+}
+
+/** DELETE /admin/telegram-links/{type}/{id}/: Telegram unlinked and the account signed out on every device.
+ *  The lists do not say who is linked, so the server's 404 is shown as a plain note. */
+function TelegramUnlinkDialog({ who, onClose }: { who: { type: 'patient' | 'doctor'; id: string; name: string }; onClose: () => void }) {
+  const [none, setNone] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const go = async () => {
+    setBusy(true); setErr(null)
+    try { await api.admin.telegramUnlink(who.type, who.id); toast('Telegram uzildi'); onClose() }
+    catch (e) { if (errorStatus(e) === 404) setNone(true); else setErr(errorText(e)) }
+    finally { setBusy(false) }
+  }
+  return (
+    <Overlay title={none ? 'Telegram ulanmagan' : 'Telegramni uzasizmi?'} onClose={onClose}
+      foot={none ? <Button onClick={onClose}>Tushunarli</Button> : <><Button kind="sec" onClick={onClose}>Bekor qilish</Button><Button kind="dg" loading={busy} onClick={go}>Uzish</Button></>}>
+      <div className="st g12">
+        {none
+          ? <Note icon="info"><b>{who.name}</b> hisobi Telegramga ulanmagan.</Note>
+          : <>
+            <p className="mu"><b>{who.name}</b> hisobining Telegram bogʻlanishi uziladi.</p>
+            <Note tone="warn" icon="alert">U <b>barcha qurilmalardan chiqariladi</b>: sayt, telefon ilovasi va Telegram. Keyin telefon va parol bilan qayta kirib, Telegramni yana ulashi mumkin.</Note>
+          </>}
         {err && <Note tone="bad" icon="alert">{err}</Note>}
       </div>
     </Overlay>
@@ -175,6 +203,7 @@ export function AdminDoctors() {
   const [q, setQ] = useState('')
   const [form, setForm] = useState<AdminDoctor | 'new' | null>(null)
   const [code, setCode] = useState<AdminDoctor | null>(null)
+  const [tg, setTg] = useState<AdminDoctor | null>(null)
   const [off, setOff] = useState<AdminDoctor | null>(null)
   const { busy, err: offErr, setErr, run } = useRun()
   const list = useMemo(() => {
@@ -202,6 +231,7 @@ export function AdminDoctors() {
               <span className="adm-act">
                 <Button kind="sec" size="sm" onClick={() => setForm(d)}><Icon name="pen" size="s" /> Tahrirlash</Button>
                 <Button kind="gh" size="sm" onClick={() => setCode(d)}><Icon name="key" size="s" /> Parol kodi</Button>
+                <Button kind="gh" size="sm" onClick={() => setTg(d)}><Icon name="out" size="s" /> Telegramni uzish</Button>
                 <Button kind="gh" size="sm" onClick={() => (d.is_active ? setOff(d) : toggle(d))}>{d.is_active ? 'Oʻchirish' : 'Faollashtirish'}</Button>
               </span>
             </div>
@@ -210,6 +240,7 @@ export function AdminDoctors() {
       )}
       {form && <DoctorForm d={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={load} />}
       {code && <ResetCodeDialog who={{ type: 'doctor', id: code.id, name: code.full_name }} onClose={() => setCode(null)} />}
+      {tg && <TelegramUnlinkDialog who={{ type: 'doctor', id: tg.id, name: tg.full_name }} onClose={() => setTg(null)} />}
       {off && (
         <Overlay title="Hisobni oʻchirasizmi?" onClose={() => { setOff(null); setErr(null) }} foot={<><Button kind="sec" onClick={() => { setOff(null); setErr(null) }}>Qolish</Button><Button kind="dg" loading={busy} onClick={() => toggle(off)}>Oʻchirish</Button></>}>
           <div className="st g12">
@@ -230,6 +261,7 @@ export function AdminPatients() {
   const fn = useCallback(() => api.admin.patients.list(term), [term])
   const { data, err, load } = useLoad<AdminPatient[]>(fn)
   const [code, setCode] = useState<AdminPatient | null>(null)
+  const [tg, setTg] = useState<AdminPatient | null>(null)
   const [edit, setEdit] = useState<AdminPatient | null>(null)
   const [ph, setPh] = useState('')
   const { busy, err: runErr, setErr, run } = useRun()
@@ -262,6 +294,7 @@ export function AdminPatients() {
                 <span className="adm-act">
                   <Button kind="sec" size="sm" onClick={() => setCode(p)}><Icon name="key" size="s" /> Parol kodi</Button>
                   <Button kind="gh" size="sm" onClick={() => { setEdit(p); setPh(localDigits(p.phone)) }}><Icon name="phone" size="s" /> Raqam</Button>
+                  <Button kind="gh" size="sm" onClick={() => setTg(p)}><Icon name="out" size="s" /> Telegramni uzish</Button>
                   <Button kind="gh" size="sm" disabled={busy} onClick={() => toggle(p)}>{p.is_active ? 'Yopish' : 'Qayta ochish'}</Button>
                 </span>
               </div>
@@ -270,6 +303,7 @@ export function AdminPatients() {
         </>
       )}
       {code && <ResetCodeDialog who={{ type: 'patient', id: code.id, name: code.full_name }} onClose={() => setCode(null)} />}
+      {tg && <TelegramUnlinkDialog who={{ type: 'patient', id: tg.id, name: tg.full_name }} onClose={() => setTg(null)} />}
       {edit && (
         <Overlay title="Telefon raqamini oʻzgartirish" onClose={close} foot={<><Button kind="sec" onClick={close}>Bekor qilish</Button><Button loading={busy} onClick={savePhone}>Saqlash</Button></>}>
           <div className="st g12">

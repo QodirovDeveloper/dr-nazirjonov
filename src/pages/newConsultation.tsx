@@ -8,6 +8,7 @@ import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { countdown, dateTime, som } from '../lib/format'
 import { POP_SPRING } from '../lib/motion'
+import { TG } from '../lib/telegram'
 import type { JourneyNode } from '../lib/status'
 import { useData } from '../stores/app'
 import { Icon } from '../ui/Icon'
@@ -58,7 +59,8 @@ export function NewConsultation() {
       }
       const p = await api.payments.create(c.id, draft.provider)
       await useData.getState().loadConsultations()
-      if (IS_MOCK) nav(`/pay/${p.id}`)
+      /* the mock, and a server in TEST payment mode, answer "paid" at once with no checkout page */
+      if (IS_MOCK || p.status === 'paid' || !p.checkout_url) nav(`/pay/${p.id}`)
       else window.location.assign(p.checkout_url)
     } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
   }
@@ -187,7 +189,7 @@ export function PaymentResult() {
   const home = <Button kind="gh" block onClick={() => nav('/')}>Asosiyga qaytish</Button>
   const M = {
     check: { ic: null, t: 'Toʻlov tekshirilmoqda', s: `${prov} tasdiqlashini kutyapmiz. Odatda bir necha soniya. Sahifani yopsangiz ham toʻlov yoʻqolmaydi.`, a: home },
-    ok: { ic: 'check', t: 'Toʻlov qabul qilindi', s: p ? `${som(p.amount_tiyin)} · ${prov} · ${p.paid_at ? dateTime(p.paid_at) : ''}. Siz bosh shifokor navbatidasiz.` : '', a: <><Button size="lg" block onClick={() => nav(`/consultations/${p?.consultation_id}/chat`)}>Suhbatni ochish</Button><Button kind="gh" block onClick={() => nav('/push')}>Bildirishnomalarni yoqish</Button></> },
+    ok: { ic: 'check', t: 'Toʻlov qabul qilindi', s: p ? `${som(p.amount_tiyin)} · ${prov} · ${p.paid_at ? dateTime(p.paid_at) : ''}. Siz bosh shifokor navbatidasiz.` : '', a: <><Button size="lg" block onClick={() => nav(`/consultations/${p?.consultation_id}/chat`)}>Suhbatni ochish</Button>{!TG && <Button kind="gh" block onClick={() => nav('/push')}>Bildirishnomalarni yoqish</Button>}</> },
     wait: { ic: 'clock', t: 'Toʻlov hali tasdiqlanmadi', s: `${prov} sahifasida toʻlagan boʻlsangiz, bir necha daqiqada yangilanadi. Bu xato emas.`, a: <><Button kind="sec" size="lg" block onClick={() => { started.current = Date.now(); setSlow(false) }}><Icon name="refresh" size="s" /> Qayta tekshirish</Button>{home}</> },
     fail: { ic: 'x', t: 'Toʻlov bekor qilindi', s: `Kartadan pul yechilmadi.${left ? ` Buyurtma yana ${left} davomida ochiq turadi.` : ''}`, a: <><Button size="lg" block onClick={() => nav(`/new?step=2&order=${p?.consultation_id}`)}>Qayta toʻlash</Button>{home}</> },
     err: { ic: 'wifi', t: 'Toʻlov holatini olib boʻlmadi', s: err ?? '', a: <><Button kind="sec" size="lg" block onClick={() => window.location.reload()}><Icon name="refresh" size="s" /> Qayta urinish</Button>{home}</> },

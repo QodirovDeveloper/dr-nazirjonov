@@ -14,6 +14,11 @@ export function setTheme(t: Theme) {
   listeners.forEach(fn => fn())
 }
 export const toggleTheme = () => setTheme(current === 'dark' ? 'light' : 'dark')
+export const currentTheme = () => current
+/** Called after every theme change (the Telegram Mini App repaints Telegram's header with it). */
+export function onThemeChange(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } }
+/** The page background of each theme (also the browser's theme-color). */
+export const THEME_BG: Record<Theme, string> = { dark: '#1b1c1f', light: '#f4f8fc' }
 export function useTheme(): Theme {
   return useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => current, () => 'dark')
 }

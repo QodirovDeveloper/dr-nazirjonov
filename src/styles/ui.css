@@ -642,13 +642,18 @@
   .rail .menu :is(button,a){width:100%;flex-direction:row;gap:10px;padding:10px 12px;font-size:14.5px;letter-spacing:normal;line-height:1.45;color:var(--ink);text-align:left;border-radius:calc(var(--radius-menu,14px) - 6px)}
   .rail .menu :is(button,a):hover{background:var(--surface-2)}
   /* app frame: the root carries the device class (ph | tb | lp), set by useDevice() */
-  .viewport{position:fixed;inset:0;overflow:hidden;background:var(--canvas);color:var(--ink)}
+  .viewport{position:fixed;inset:0;overflow:hidden;background:var(--canvas);color:var(--ink);--sab:env(safe-area-inset-bottom,0px)}
+  /* Telegram Mini App: Telegram reports the bottom inset (home indicator) in its own variable, the page's env() may say 0 */
+  .viewport.tg{--sab:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px))}
   .app.ph{padding-top:env(safe-area-inset-top,0px)}
-  .ph .tabbar{bottom:calc(22px + env(safe-area-inset-bottom,0px))}
-  .ph .fbar{bottom:calc(22px + env(safe-area-inset-bottom,0px))}
-  .ph .comp{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
-  .ph .ftr,.ph .rofoot{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
-  .ph .toast{bottom:calc(var(--tb,110px) + env(safe-area-inset-bottom,0px))}
+  .ph .tabbar{bottom:calc(22px + var(--sab))}
+  .ph .fbar{bottom:calc(22px + var(--sab))}
+  .ph .comp{padding-bottom:calc(24px + var(--sab))}
+  .ph .ftr,.ph .rofoot{padding-bottom:calc(28px + var(--sab))}
+  .ph .toast{bottom:calc(var(--tb,110px) + var(--sab))}
+  /* Telegram Mini App: the page for an open that failed or for /tg/... outside Telegram */
+  .tg-gate{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow:auto}
+  .tg-gate .empty{max-width:420px}
   .toast{position:fixed}
   .ovl{position:fixed}
   .lnk{text-decoration:none}

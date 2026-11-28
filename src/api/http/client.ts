@@ -9,7 +9,9 @@ export class ApiError extends Error {
   status: number
   code: string
   detail: string
-  constructor(status: number, code: string, detail: string) { super(detail); this.status = status; this.code = code; this.detail = detail }
+  /** 429: seconds from the Retry-After header, when the browser may read it. */
+  retryAfter: number | null
+  constructor(status: number, code: string, detail: string, retryAfter: number | null = null) { super(detail); this.status = status; this.code = code; this.detail = detail; this.retryAfter = retryAfter }
 }
 
 /* ---------- tokens: the access token lives in memory, the pair is kept per tab (like the mock session) ---------- */
@@ -18,9 +20,14 @@ export interface Tokens { access: string; refresh: string; account: TokenPairOut
 let tokens: Tokens | null = read()
 function read(): Tokens | null { try { const raw = loginStore().getItem(KEY); return raw ? JSON.parse(raw) as Tokens : null } catch { return null } }
 export function getTokens() { return tokens }
+/* The refresh token changes on every refresh. The Telegram Mini App keeps it in Telegram's CloudStorage, so it
+   listens here and writes each new one at once (sending an old one again closes every session of the account). */
+const tokenListeners = new Set<(refresh: string | null) => void>()
+export function onRefreshToken(fn: (refresh: string | null) => void) { tokenListeners.add(fn); return () => { tokenListeners.delete(fn) } }
 export function setTokens(p: TokenPairOut | null) {
   tokens = p ? { access: p.access_token, refresh: p.refresh_token, account: p.account_type, id: p.account_id } : null
   try { if (tokens) loginStore().setItem(KEY, JSON.stringify(tokens)); else loginStore().removeItem(KEY) } catch { /* private mode: memory only */ }
+  tokenListeners.forEach(fn => { try { fn(tokens?.refresh ?? null) } catch { /* a listener's failure is its own */ } })
 }
 
 export const http = axios.create({ baseURL: API_BASE, timeout: 20_000, headers: { 'Content-Type': 'application/json' } })
@@ -35,7 +42,12 @@ let refreshing: Promise<boolean> | null = null
 async function refresh(): Promise<boolean> {
   if (!tokens) return false
   refreshing ??= axios.post<TokenPairOut>(`${API_BASE}/auth/refresh/`, { refresh_token: tokens.refresh }, { timeout: 15_000 })
-    .then(r => { setTokens(r.data); return true }, () => { setTokens(null); onSessionLost(); return false })
+    .then(r => { setTokens(r.data); return true }, async () => {
+      /* Inside the Telegram Mini App the bot's initData can sign the user in again without a password. */
+      const pair = await reauth().catch(() => null)
+      if (pair) { setTokens(pair); return true }
+      setTokens(null); onSessionLost(); return false
+    })
     .finally(() => { refreshing = null })
   return refreshing
 }
@@ -43,6 +55,9 @@ async function refresh(): Promise<boolean> {
 let onSessionLost = () => {}
 /** The auth store registers here: a failed refresh means "sign in again". */
 export function onSignedOut(fn: () => void) { onSessionLost = fn }
+let reauth: () => Promise<TokenPairOut | null> = async () => null
+/** The Telegram Mini App registers a fallback sign-in (POST /auth/telegram/<type>/) for a refresh token that stopped working. */
+export function setReauth(fn: () => Promise<TokenPairOut | null>) { reauth = fn }
 
 /** Seconds left on a JWT access token (null when it cannot be read). */
 function secondsLeft(jwt: string): number | null {
@@ -78,8 +93,10 @@ function toApiError(e: AxiosError<ErrorOut>): ApiError {
   const r = e.response
   if (!r) return new ApiError(0, 'network', 'Internet aloqasini tekshiring. Maʼlumotlar yoʻqolmaydi, qayta urinib koʻring.')
   const body = r.data
-  if (body && typeof body.code === 'string') return new ApiError(r.status, body.code, body.detail)
-  return new ApiError(r.status, `http_${r.status}`, 'Server javob bermadi. Birozdan keyin qayta urinib koʻring.')
+  const wait = Number(r.headers?.['retry-after'])
+  const retryAfter = r.status === 429 && Number.isFinite(wait) && wait > 0 ? Math.ceil(wait) : null
+  if (body && typeof body.code === 'string') return new ApiError(r.status, body.code, body.detail, retryAfter)
+  return new ApiError(r.status, `http_${r.status}`, 'Server javob bermadi. Birozdan keyin qayta urinib koʻring.', retryAfter)
 }
 
 /* File transfers (chat photos, PDFs, voice) have no fixed time limit: a big PDF on a slow mobile line can take minutes.

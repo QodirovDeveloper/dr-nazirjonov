@@ -305,6 +305,20 @@ export interface ReportSummary {
 }
 export interface ResetCode { code: string; expires_at: string; account_type: 'patient' | 'doctor' | 'admin'; account_id: string }
 
+/* ---------- Telegram Mini App (openapi.json: "Telegram") ---------- */
+/** Which bot: patients use @drnazirjonovbot, doctors @drnazirjonov_bot. The admin never signs in through Telegram. */
+export type TelegramAccount = 'patient' | 'doctor'
+/** GET /me/telegram/ (also the answer of POST and PATCH). */
+export interface TelegramStatus {
+  linked: boolean
+  /** bot messages on (only neutral text such as "Shifokor xulosasi tayyor"; details stay in the Mini App) */
+  notify: boolean
+  /** the user let the bot write to them (requestWriteAccess) */
+  can_write: boolean
+  /** the bot's name without @; null while the bot is not set up on the server */
+  bot_username: string | null
+}
+
 /* ---------- video lessons (openapi.json: "Video darslar", "Admin: video darslar", "Admin: video yuklash (tus)") ---------- */
 /** GET /video-sections/: active sections by sort_order. `image` is an open link (plain <img src>, no token). */
 export interface VideoSection {
