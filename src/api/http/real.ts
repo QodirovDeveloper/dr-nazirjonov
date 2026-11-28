@@ -176,7 +176,15 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin' | 'videos' | 't
       const page = await get<PageHistoryItemOut>(`/patients/${me.id}/history/`, { limit: 100 })
       return page.items.map((h: HistoryItemOut) => recordOf(h.consultation_id, h.signed_at, h.version.version, h.version))
     },
-    get: async id => { const r = await get<PatientRecordOut>(`/consultations/${id}/record/`); return recordOf(r.consultation_id, r.signed_at, r.current_version, r.version) },
+    /* GET /record/ answers by role: a patient gets the last signed version (`version`), a doctor the draft and
+       every version (`versions`). The doctor's workplace reads it too (signed record, corrections, the chat card). */
+    get: async id => {
+      const r = await get<PatientRecordOut | DoctorRecordOut>(`/consultations/${id}/record/`)
+      if (!('versions' in r)) return recordOf(r.consultation_id, r.signed_at, r.current_version, r.version)
+      if (!r.signed_at || !r.versions.length) throw new ApiError(404, 'not_signed', 'Xulosa hali imzolanmagan.')
+      const versions = [...r.versions].sort((a, b) => a.version - b.version).map(versionOf)
+      return { id: r.consultation_id, consultation_id: r.consultation_id, reg_number: '', signed_at: r.signed_at, current_version: r.current_version, versions } satisfies MedicalRecord
+    },
   },
   notifications: {
     list: async () => (await get<PageNotificationOut>('/notifications/', { limit: 50 })).items.map(notificationOf),
