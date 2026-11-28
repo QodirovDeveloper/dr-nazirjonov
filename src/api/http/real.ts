@@ -242,14 +242,19 @@ const doctorSide: MockApi['doctor'] = {
   noShow: async id => caseOf(await post<ConsultationDetailOut>(`/consultations/${id}/cancel/`)),
   draft: async id => draftOf((await get<DoctorRecordOut>(`/consultations/${id}/record/`)).draft),
   saveDraft: async (id, d) => ({ ...draftOf((await put<DoctorRecordOut>(`/consultations/${id}/record/`, d)).draft), saved_at: new Date().toISOString() }),
-  /* the follow-up date travels in the draft; the sign call names the clinic service */
+  /* The follow-up date travels in the draft, and PUT /record/ replaces the whole draft (checked on the server
+     28.11: a PUT with only follow_up_at emptied the diagnosis and treatment, and signing then failed with 422
+     record_incomplete). So the saved draft goes back whole, with the date for a clinic follow-up and null for
+     "treated online" (a date left from an earlier try would otherwise open a clinic visit). The sign call names the clinic service. */
   sign: async (id, outcome, follow_up_at) => {
-    let clinic: string | null = null
-    if (outcome === 'clinic_follow_up') {
-      await put(`/consultations/${id}/record/`, { follow_up_at })
-      clinic = (await get<CatalogServiceOut[]>('/services/', { kind: 'clinic' }))[0]?.id ?? null
-    }
-    const r = await post<SignedRecordOut>(`/consultations/${id}/record/sign/`, clinic ? { follow_up_service_id: clinic } : null)
+    const clinic = outcome === 'clinic_follow_up'
+    const d = (await get<DoctorRecordOut>(`/consultations/${id}/record/`)).draft
+    await put(`/consultations/${id}/record/`, {
+      complaints: d.complaints, anamnesis: d.anamnesis, diagnosis_code: d.diagnosis_code, diagnosis_text: d.diagnosis_text, treatment: d.treatment,
+      follow_up_at: clinic ? follow_up_at : null,
+    })
+    const service = clinic ? (await get<CatalogServiceOut[]>('/services/', { kind: 'clinic' }))[0]?.id ?? null : null
+    const r = await post<SignedRecordOut>(`/consultations/${id}/record/sign/`, service ? { follow_up_service_id: service } : null)
     return { record_id: r.consultation_id, reg_number: null, visit_at: r.follow_up_consultation_id ? follow_up_at : null }
   },
   history: async pid => (await get<PageHistoryItemOut>(`/patients/${pid}/history/`, { limit: 100 })).items.map(h => recordOf(h.consultation_id, h.signed_at, h.version.version, h.version)),

@@ -118,7 +118,11 @@ function SignDialog({ id, onClose }: { id: string; onClose: () => void }) {
     setBusy(true); setErr(null)
     try {
       const st = useDoctor.getState()
-      if (!(await st.flushDraft(id)) && !(await st.flushDraft(id))) { setErr('Qoralama saqlanmadi. Internetni tekshirib, qayta urinib koʻring.'); return }
+      if (!(await st.flushDraft(id)) && !(await st.flushDraft(id))) {
+        const why = useDoctor.getState().drafts[id]?.error
+        setErr(why ? `Qoralama saqlanmadi: ${why}` : 'Qoralama saqlanmadi. Internetni tekshirib, qayta urinib koʻring.')
+        return
+      }
       const [hh, mm] = pick.t.split(':').map(Number)
       const follow = clinic ? new Date(pick.y, pick.m, pick.d, hh, mm).toISOString() : null
       const r = await api.doctor.sign(id, out, follow)

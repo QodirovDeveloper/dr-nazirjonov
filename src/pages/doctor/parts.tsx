@@ -177,7 +177,7 @@ function DraftForm({ cs }: { cs: DoctorCase }) {
 }
 function DraftStatus({ id, e }: { id: string; e: DraftEntry }) {
   const flush = useDoctor(s => s.flushDraft)
-  if (e.state === 'error') return <div className="rw g6 xs badc" role="alert"><Icon name="alert" size="xs" /> Qoralama saqlanmadi · <button type="button" className="lnk xs" onClick={() => flush(id)}>Qayta urinish</button></div>
+  if (e.state === 'error') return <div className="rw g6 xs badc wr" role="alert"><Icon name="alert" size="xs" /> Qoralama saqlanmadi{e.error ? <span>: {e.error}</span> : null} · <button type="button" className="lnk xs" onClick={() => flush(id)}>Qayta urinish</button></div>
   if (e.state !== 'idle') return <div className="rw g6 xs mu2" aria-live="polite"><Icon name="clock" size="xs" /> Saqlanmoqda…</div>
   return (
     <div className="rw g6 xs mu2 wr" aria-live="polite">

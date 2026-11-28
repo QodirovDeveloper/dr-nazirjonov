@@ -5,7 +5,8 @@ import type { Doctor, DoctorCase, DoctorQueue, MedicalRecord, RecordDraft, Regis
 import { onSignOut, useAuth } from './app'
 
 export type DraftData = Omit<RecordDraft, 'saved_at'>
-export interface DraftEntry { data: DraftData; saved_at: string | null; state: 'idle' | 'dirty' | 'saving' | 'error' }
+/** `error`: the server's reason for the last failed save, shown next to "Qoralama saqlanmadi". */
+export interface DraftEntry { data: DraftData; saved_at: string | null; state: 'idle' | 'dirty' | 'saving' | 'error'; error?: string | null }
 
 interface DoctorState {
   queue: DoctorQueue | null
@@ -83,12 +84,12 @@ export const useDoctor = create<DoctorState>((set, get) => ({
         const now = get().drafts[id]
         if (!now) return true
         const newer = now.data !== data
-        set(s => ({ drafts: { ...s.drafts, [id]: { ...now, saved_at: r.saved_at, state: newer ? 'dirty' : 'idle' } } }))
+        set(s => ({ drafts: { ...s.drafts, [id]: { ...now, saved_at: r.saved_at, state: newer ? 'dirty' : 'idle', error: null } } }))
         if (newer) timers[id] = setTimeout(() => { void get().flushDraft(id) }, AUTOSAVE_MS)
         return !newer
-      } catch {
+      } catch (e) {
         const now = get().drafts[id]
-        if (now) set(s => ({ drafts: { ...s.drafts, [id]: { ...now, state: 'error' } } }))
+        if (now) set(s => ({ drafts: { ...s.drafts, [id]: { ...now, state: 'error', error: errorText(e) } } }))
         return false
       } finally { inflight[id] = undefined }
     })()
