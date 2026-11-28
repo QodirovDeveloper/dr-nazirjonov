@@ -60,13 +60,16 @@ export function useSignStart() {
 }
 export function useVisitActions() {
   const nav = useNavigate()
+  /** A visit in progress: write its conclusion in the workplace. */
+  const work = (id: string) => { useDoctorUi.getState().setTab('rec'); nav(`/doctor/c/${id}`, { state: { from: '/doctor/schedule' } }) }
   return {
+    /* "Bemor keldi": the visit starts and its conclusion opens at once (on the real server a started visit
+       leaves the schedule list and moves to the consultations) */
     start: async (id: string) => {
-      try { await api.doctor.start(id); toast('Koʻrik boshlandi'); await useDoctor.getState().load() }
+      try { await api.doctor.start(id); toast('Koʻrik boshlandi'); await useDoctor.getState().load(); work(id) }
       catch (e) { toast(errorText(e), 'bad') }
     },
-    /** A visit in progress: write its conclusion in the workplace. */
-    work: (id: string) => { useDoctorUi.getState().setTab('rec'); nav(`/doctor/c/${id}`, { state: { from: '/doctor/schedule' } }) },
+    work,
   }
 }
 
