@@ -18,6 +18,7 @@ import { Overlay } from '../ui/Overlay'
 import { useConsultations } from './common'
 import { FileBody, Ring, useObjectUrl } from './chatFiles'
 import { loadFile, useFile } from '../lib/files'
+import { voiceFile } from '../lib/voice'
 
 /* Bubble, Composer, Voice and RecordCard are shared by the patient chat and the doctor panel. */
 
@@ -387,10 +388,12 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
   useEffect(() => () => { clearInterval(timer.current); if (rec.current?.state === 'recording') rec.current.stop() }, [])
   const sendVoice = () => {
     if (!clip) return
-    const ext = clip.blob.type.includes('ogg') ? 'ogg' : clip.blob.type.includes('mp4') ? 'm4a' : clip.blob.type.includes('aac') ? 'aac' : 'webm'
-    const file = new File([clip.blob], `ovoz.${ext}`, { type: clip.blob.type.split(';')[0] })
-    send(cid, { kind: 'voice', local: file, file: { id: '', name: file.name, mime: file.type, size: file.size, duration_s: clip.secs } })
+    const { blob, secs } = clip
+    const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'm4a' : blob.type.includes('aac') ? 'aac' : 'webm'
     setClip(null); setMode('idle')
+    /* an iPhone recording gets the label the server accepts (lib/voice.ts) */
+    void voiceFile(blob, `ovoz.${ext}`, blob.type.split(';')[0]).then(file =>
+      send(cid, { kind: 'voice', local: file, file: { id: '', name: file.name, mime: file.type, size: file.size, duration_s: secs } }))
   }
   const [camera, setCamera] = useState(false)
   /* camera: our own live view (getUserMedia); without camera access, the phone's capture picker */
