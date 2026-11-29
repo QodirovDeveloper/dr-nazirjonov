@@ -11,6 +11,7 @@ import { useDoctor, useDoctorUi, type DraftEntry } from '../../stores/doctor'
 import { Icon } from '../../ui/Icon'
 import { Button, Empty, ErrorBlock, Note, Skeleton, TextArea } from '../../ui/kit'
 import { Bubble, Composer, RecordCard } from '../chat'
+import { DiagnosisField } from './diagnosis'
 
 export function copyText(t: string) {
   try { navigator.clipboard.writeText(t).then(() => toast('Nusxalandi'), () => toast(t)) } catch { toast(t) }
@@ -165,14 +166,7 @@ function DraftForm({ cs }: { cs: DoctorCase }) {
     <div className="st g12 recf">
       <TextArea label="Shikoyatlar" rows={2} value={d.complaints} onChange={v => set({ complaints: v })} />
       <TextArea label="Anamnez" rows={2} value={d.anamnesis} onChange={v => set({ anamnesis: v })} placeholder="Kasallik tarixi, oʻlchovlar" />
-      <div className="fld">
-        <span className="fl">Tashxis</span>
-        <div className="rw g8">
-          <span className="fi" style={{ width: 96, flex: '0 0 96px' }}><input value={d.diagnosis_code} onChange={e => set({ diagnosis_code: e.target.value.toUpperCase().slice(0, 8) })} placeholder="Kod" aria-label="Tashxis kodi" autoComplete="off" /></span>
-          <span className="fi gr"><input value={d.diagnosis_text} onChange={e => set({ diagnosis_text: e.target.value })} placeholder="Tashxis matni" aria-label="Tashxis matni" autoComplete="off" /></span>
-        </div>
-        <span className="fh">Kod hozircha qoʻlda yoziladi; ICD-10 lugʻati keyingi bosqichda.</span>
-      </div>
+      <DiagnosisField code={d.diagnosis_code} text={d.diagnosis_text} onChange={set} />
       <TextArea label="Tavsiya" rows={3} value={d.treatment} onChange={v => set({ treatment: v })} placeholder="Davolash va tavsiyalar" hint="Har bir tavsiya alohida qatorda: bemor ularni roʻyxat qilib koʻradi." />
       <DraftStatus id={cs.id} e={entry} />
     </div>

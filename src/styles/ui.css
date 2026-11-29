@@ -122,6 +122,16 @@
   .menu button:hover,.menu button.on{background:var(--surface-2)}
   .menu button.on::after{content:"";margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--primary)}
   .menu hr{border:0;border-top:1px solid var(--line-2);margin:6px 4px}
+  /* diagnosis search in the record form (pages/doctor/diagnosis.tsx) */
+  .dx .menu.dxm{left:0;right:0;min-width:0;max-height:min(330px,46vh);overflow:auto;overscroll-behavior:contain}
+  .dxm button{align-items:baseline;text-align:left;line-height:1.35}
+  .dxm button b{flex:0 0 58px;color:var(--primary);font-size:13.5px}
+  .dxm button.hi{background:var(--surface-2)}
+  .dxc{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;padding:3px 4px 3px 9px;border-radius:999px;background:var(--primary-tint);color:var(--primary);font-size:13px;font-weight:700;white-space:nowrap}
+  .dxc button{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;color:inherit}
+  .dxr{display:flex;flex-wrap:wrap;gap:6px}
+  .dxr button{display:inline-flex;gap:6px;align-items:baseline;max-width:100%;padding:6px 11px;border-radius:999px;background:var(--surface-2);color:var(--ink-2);font-size:13px;text-align:left}
+  .dxr button b{color:var(--primary);font-weight:700}
 
   /* controls */
   .sw{width:50px;height:30px;border-radius:999px;background:var(--line);position:relative;flex:0 0 auto;transition:background .2s}
