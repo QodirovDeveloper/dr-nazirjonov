@@ -270,10 +270,13 @@ async function deliver(cid: string, item: Pending) {
     await api.messages.send(cid, { client_msg_id: item.client_msg_id, kind: item.kind, body: item.body, file })
     await st.loadMessages(cid)
   } catch (e) {
-    /* No answer at all (or the browser says offline): the message was not sent. It stays here, marked, until the user retries. */
-    const reason = !isOnline() || errorCode(e) === null ? 'offline' : 'error'
+    /* No answer at all (or the browser says offline): the message was not sent. It stays here, marked, until the user retries.
+       The server's refusal shows its own reason; a failure inside this page (not the network) says what broke. */
+    const code = errorCode(e)
+    const reason = !isOnline() || code === 'network' ? 'offline' : 'error'
     useData.setState(s => ({ outbox: { ...s.outbox, [cid]: (s.outbox[cid] ?? []).map(p => p.client_msg_id === item.client_msg_id ? { ...p, state: 'failed', reason } : p) } }))
-    toast(reason === 'offline' ? 'Internet yoʻq: xabar yuborilmadi' : errorText(e), 'bad')
+    toast(reason === 'offline' ? 'Internet yoʻq: xabar yuborilmadi'
+      : code === null ? `Xabar yuborilmadi (${e instanceof Error ? e.message || e.name : 'nomaʼlum xato'}).` : errorText(e), 'bad')
   }
 }
 

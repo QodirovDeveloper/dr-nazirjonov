@@ -344,10 +344,23 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
     catch (e) { toast(errorText(e), 'bad'); stopEdit(t) }
     finally { setSaving(false) }
   }
+  /* Each failure says what went wrong (a WebView without a microphone, a refused permission, a recorder that will
+     not start), so a report from a phone (Telegram on iPhone) tells the cause instead of a generic "no permission". */
   const start = async () => {
+    if (typeof navigator.mediaDevices?.getUserMedia !== 'function' || typeof window.MediaRecorder !== 'function') {
+      toast('Bu ilovada ovoz yozib boʻlmaydi: mikrofon qoʻllab-quvvatlanmaydi. Ilovani yangilang yoki saytni brauzerda oching.', 'bad')
+      return
+    }
+    let stream: MediaStream
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) }
+    catch (e) {
+      const n = e instanceof Error ? e.name : ''
+      toast(n === 'NotAllowedError' || n === 'SecurityError' ? 'Mikrofonga ruxsat berilmadi. Telefon sozlamalarida bu ilovaga (Telegram yoki brauzer) mikrofonni yoqing.'
+        : n === 'NotFoundError' ? 'Mikrofon topilmadi.' : `Mikrofon ishlamadi (${n || 'nomaʼlum xato'}).`, 'bad')
+      return
+    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const type = VOICE_TYPES.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t))
+      const type = VOICE_TYPES.find(t => MediaRecorder.isTypeSupported(t))
       const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined)
       chunks.current = []
       r.ondataavailable = e => { if (e.data.size) chunks.current.push(e.data) }
@@ -360,7 +373,10 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
       }
       rec.current = r; r.start(); setSecs(0); secRef.current = 0; setLive(stream); setMode('rec')
       timer.current = setInterval(() => { secRef.current += 1; setSecs(s => s + 1) }, 1000)
-    } catch { toast('Mikrofonga ruxsat berilmadi', 'bad') }
+    } catch (e) {
+      stream.getTracks().forEach(t => t.stop())
+      toast(`Ovoz yozib boʻlmadi (${e instanceof Error ? e.name || e.message : 'nomaʼlum xato'}).`, 'bad')
+    }
   }
   const stop = (keep: boolean) => {
     clearInterval(timer.current)
