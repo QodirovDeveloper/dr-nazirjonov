@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import { api, enableTelegramReauth, errorCode, errorStatus, errorText, onSessionToken, retryAfter } from '../api'
 import type { TelegramAccount } from '../api/types'
 import { IS_APP } from './platform'
-import { currentTheme, onThemeChange, setTheme, THEME_BG } from './theme'
+import { currentTheme, onThemeChange, setOutsideTheme, THEME_BG } from './theme'
 
 export const TG_BOTS: Record<TelegramAccount, string> = { patient: 'drnazirjonovbot', doctor: 'drnazirjonov_bot' }
 export const botLink = (bot: string) => `https://t.me/${bot}`
@@ -98,7 +98,8 @@ export async function prepareTelegram(): Promise<void> {
   w.expand()
   /* a swipe down in a long chat scrolls it instead of closing the Mini App */
   if (w.isVersionAtLeast('7.7')) w.disableVerticalSwipes?.()
-  const follow = () => setTheme(w.colorScheme === 'light' ? 'light' : 'dark')
+  /* "auto" follows Telegram's own theme here (a manual choice in the profile still wins) */
+  const follow = () => setOutsideTheme(w.colorScheme === 'light' ? 'light' : 'dark')
   follow()
   w.onEvent('themeChanged', follow)
   paint()

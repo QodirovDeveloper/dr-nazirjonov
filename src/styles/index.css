@@ -16,4 +16,6 @@
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
   }
+  /* the page behind the app (also while it loads) in the dark theme; html[data-theme] is set by index.html and lib/theme.ts */
+  html[data-theme='dark'] body { background: #1b1c1f; color-scheme: dark; }
 }

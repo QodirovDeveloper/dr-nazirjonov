@@ -9,10 +9,10 @@ import { TG } from '../lib/telegram'
 import { birthText, date, initials, longDate, parseBirth, phone as fmtPhone, som, time, weekday } from '../lib/format'
 import { CHIP, CLINIC_PHONE } from '../lib/status'
 import { specialtyOf } from '../lib/specialty'
-import { setTheme, useTheme } from '../lib/theme'
+import { setThemeMode, useTheme, useThemeMode, type ThemeMode } from '../lib/theme'
 import { currentConsultation, toast, useAuth, useData } from '../stores/app'
 import { Icon } from '../ui/Icon'
-import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Face, Field, MonthCalendar, Note, Skeleton, Switch, DateTile } from '../ui/kit'
+import { Avatar, BirthPicker, Button, Checkbox, Chip, Empty, ErrorBlock, Face, Field, MonthCalendar, Note, Segmented, Skeleton, Switch, DateTile } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
 import { notifView, useConsultations, useOnlineService } from './common'
 import { TelegramSection } from './telegram'
@@ -387,12 +387,17 @@ export function DoctorPage() {
 }
 
 /** "Tungi rejim" switch for both profiles. */
+/** Light, dark, or "auto": the phone's (browser's, Telegram's) night mode, switching with it. */
 export function ThemeRow() {
   const theme = useTheme()
+  const mode = useThemeMode()
+  const now = theme === 'dark' ? 'hozir tungi' : 'hozir kunduzgi'
   return (
-    <div className="rw g12">
-      <span className="gr st g4"><b>Tungi rejim</b><span className="sm mu">{theme === 'dark' ? 'Yoqilgan · qorongʻi fon' : 'Oʻchirilgan · yorugʻ fon'}</span></span>
-      <Switch on={theme === 'dark'} label="Tungi rejim" onChange={on => setTheme(on ? 'dark' : 'light')} />
+    <div className="st g8">
+      <span className="st g4"><b>Mavzu</b><span className="sm mu">{mode === 'auto'
+        ? `${TG ? 'Telegram' : IS_APP ? 'Telefon' : 'Qurilma'} sozlamasiga qarab · ${now}`
+        : mode === 'dark' ? 'Doim qorongʻi fon' : 'Doim yorugʻ fon'}</span></span>
+      <Segmented<ThemeMode> label="Mavzu" items={[['auto', 'Avto'], ['light', 'Kunduzgi'], ['dark', 'Tungi']]} value={mode} onChange={setThemeMode} />
     </div>
   )
 }

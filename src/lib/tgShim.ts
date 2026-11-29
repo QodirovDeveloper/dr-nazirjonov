@@ -14,6 +14,8 @@ export function installTelegramShim(kind: TelegramAccount, pick: string) {
   const initData = new URLSearchParams({ query_id: `AAshim${id}`, user: JSON.stringify(user), auth_date: String(Math.floor(Date.now() / 1000)), hash: 'shim' }).toString()
   const cloudKey = (k: string) => `drn-tgshim-cloud-${kind}-${id}-${k}`
   const handlers = new Set<() => void>()
+  /* Telegram events (themeChanged); window.__tgshimScheme('light' | 'dark') plays a theme switch in Telegram */
+  const events = new Map<string, Set<() => void>>()
   let back: HTMLButtonElement | null = null
   const showBack = (on: boolean) => {
     if (on && !back) {
@@ -42,8 +44,8 @@ export function installTelegramShim(kind: TelegramAccount, pick: string) {
     disableVerticalSwipes: () => undefined,
     requestWriteAccess: cb => { setTimeout(() => cb?.(true), 300) },
     openTelegramLink: url => { window.open(url, '_blank', 'noopener') },
-    onEvent: () => undefined,
-    offEvent: () => undefined,
+    onEvent: (e, fn) => { if (!events.has(e)) events.set(e, new Set()); events.get(e)!.add(fn) },
+    offEvent: (e, fn) => { events.get(e)?.delete(fn) },
     BackButton: { show: () => showBack(true), hide: () => showBack(false), onClick: fn => { handlers.add(fn) }, offClick: fn => { handlers.delete(fn) } },
     CloudStorage: {
       setItem: (k, v, cb) => { localStorage.setItem(cloudKey(k), v); cb?.(null, true) },
@@ -52,4 +54,8 @@ export function installTelegramShim(kind: TelegramAccount, pick: string) {
     },
   }
   window.Telegram = { WebApp: webApp }
+  ;(window as unknown as { __tgshimScheme: (s: 'light' | 'dark') => void }).__tgshimScheme = s => {
+    webApp.colorScheme = s
+    events.get('themeChanged')?.forEach(fn => fn())
+  }
 }

@@ -7,6 +7,18 @@
     <title>Dr Nazirjonov</title>
     <meta name="description" content="Dr Nazirjonov: shifokor bilan onlayn yozishma, toʻlov va imzolangan xulosa." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      /* Before the first paint: the same light/dark rule as src/lib/theme.ts (a manual choice, else the device's
+         night mode), so the page never flashes in the wrong colours while the app loads. */
+      (function () {
+        var m = null
+        try { m = localStorage.getItem('drn-theme-mode') } catch (e) { /* private mode */ }
+        var dark = m === 'dark' || (m !== 'light' && !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', dark ? '#1b1c1f' : '#f4f8fc')
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
