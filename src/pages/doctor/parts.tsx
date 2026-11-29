@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { api, errorText } from '../../api'
 import type { DoctorCase, MedicalRecord, Message } from '../../api/types'
 import { LINE, shortName, useNow, waitMin, WAIT_HOT, type LineKind } from '../../lib/doctor'
-import { date, dateTime, dayLabel, time } from '../../lib/format'
+import { date, dateTime, dayLabel, minutes, time } from '../../lib/format'
 import { toast, useAuth, useData, type Pending } from '../../stores/app'
 import { useDoctor, useDoctorUi, type DraftEntry } from '../../stores/doctor'
 import { Icon } from '../../ui/Icon'
@@ -83,7 +83,7 @@ export function QueuePanel({ cs }: { cs: DoctorCase }) {
         <span className="lbl">Shikoyat</span>
         <p>{cs.complaint}</p>
         <div className="rw g16 wr sm mu">
-          <span className="rw g6"><Icon name="clock" size="xs" /> Navbatda <b className={`tn${w >= WAIT_HOT ? ' warnc' : ''}`}>{w} daq</b></span>
+          <span className="rw g6"><Icon name="clock" size="xs" /> Navbatda <b className={`tn${w >= WAIT_HOT ? ' warnc' : ''}`}>{minutes(w)}</b></span>
           <span className="rw g6"><Icon name="card" size="xs" /> Toʻlangan</span>
           <span className="rw g6 num">№ {cs.reg_number}</span>
         </div>

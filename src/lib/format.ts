@@ -44,8 +44,14 @@ export function formatLocal(digits: string) {
 
 export function bytes(n: number) { return n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB' }
 export function duration(s: number) { return `${Math.floor(s / 60)}:${pad(Math.round(s % 60))}` }
-/** Minutes as a short span: 45 daq, 3 soat 20 daq, 2 kun. */
-export function minutes(m: number) { m = Math.max(0, Math.round(m)); if (m < 60) return `${m} daq`; if (m < 1440) { const h = Math.floor(m / 60), r = m % 60; return r ? `${h} soat ${r} daq` : `${h} soat` } return `${Math.floor(m / 1440)} kun` }
+/** Minutes as a short span: 45 daq, 3 soat 20 daq, 1 kun 4 soat, 9 kun. */
+export function minutes(m: number) {
+  m = Math.max(0, Math.round(m))
+  if (m < 60) return `${m} daq`
+  if (m < 1440) { const h = Math.floor(m / 60), r = m % 60; return r ? `${h} soat ${r} daq` : `${h} soat` }
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60)
+  return d < 7 && h ? `${d} kun ${h} soat` : `${d} kun`
+}
 export function countdown(ms: number) { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}:${pad(m % 60)}` }
 
 /** KK.OO.YYYY → YYYY-MM-DD (null when the date is not real) */

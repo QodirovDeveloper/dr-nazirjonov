@@ -1,7 +1,7 @@
 /* Doctor-panel helpers: labels, queue clocks and the mini journey line of prototype B (c-doctor.js). */
 import { useEffect, useState } from 'react'
 import type { Doctor, DoctorCase, Gender, MessageKind } from '../api/types'
-import { shortDate, stamp } from './format'
+import { minutes, shortDate, stamp } from './format'
 import { specialtyOf } from './specialty'
 
 /** Thresholds of the "Diqqat talab qiladi" group: 30 minutes in the queue, 15 minutes unread by the patient. */
@@ -27,9 +27,10 @@ function waitMs(c: DoctorCase, now: number) {
   return c.paid_at ? Math.max(0, now - Date.parse(c.paid_at)) : (c.wait_min ?? 0) * 60_000
 }
 export const waitMin = (c: DoctorCase, now: number) => Math.floor(waitMs(c, now) / 60_000)
-/** "34:12" (minutes:seconds) */
+/** "34:12" (minutes:seconds) in the first hour; after that "1 soat 5 daq", "1 kun 4 soat" (not "1235:07"). */
 export function waitClock(c: DoctorCase, now: number) {
   const s = Math.floor(waitMs(c, now) / 1000)
+  if (s >= 3600) return minutes(Math.floor(s / 60))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
