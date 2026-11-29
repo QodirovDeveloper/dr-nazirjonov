@@ -649,7 +649,10 @@
   .ctiles span{width:52px;height:64px;border-radius:16px;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
   .ctiles span:nth-child(3){margin-right:10px}
   .rail .dd .menu{top:auto;bottom:0;left:calc(100% + 10px)}
-  .rail .av{margin-top:4px}
+  /* the profile button is an avatar, not a rail item: undo the rail item look (86px pill, 9px padding, grey hover)
+     so the photo or the initials stay a 34px circle; hover and the open menu show a soft ring instead */
+  .rail button.av{width:34px;height:34px;padding:0;margin-top:4px;border-radius:50%;display:grid;place-items:center;gap:0;letter-spacing:.02em;color:var(--av-ink,var(--on-primary))}
+  .rail button.av:is(:hover,[aria-expanded='true']){background:var(--av-bg,var(--primary));box-shadow:0 0 0 3px var(--primary-tint)}
   /* the avatar menu sits inside the rail: undo the rail item look for its rows */
   .rail .menu :is(button,a){width:100%;flex-direction:row;gap:10px;padding:10px 12px;font-size:14.5px;letter-spacing:normal;line-height:1.45;color:var(--ink);text-align:left;border-radius:calc(var(--radius-menu,14px) - 6px)}
   .rail .menu :is(button,a):hover{background:var(--surface-2)}
