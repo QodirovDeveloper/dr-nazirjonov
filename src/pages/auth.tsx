@@ -15,7 +15,9 @@ import { Overlay } from '../ui/Overlay'
 export const TOTP_OFF = 'Bu hisobda ikki bosqichli himoya yoqilgan. Uni oʻchirish uchun klinika adminiga murojaat qiling.'
 
 type Steps = [string, string][]
-const PATIENT_STEPS: Steps = [['Shikoyatingizni yozasiz', '1–3 gap kifoya'], ['Payme yoki Click orqali toʻlaysiz', 'Karta raqami bizga kelmaydi'], ['Bosh shifokor yozishadi', 'Kerak boʻlsa, mutaxassis qoʻshiladi']]
+/* How the patient pays (card transfer and receipt, or Payme/Click) is known only after sign-in (GET /payment-info/),
+   so the payment step says what is true in both modes. */
+const PATIENT_STEPS: Steps = [['Shikoyatingizni yozasiz', '1–3 gap kifoya'], ['Bank kartasi bilan toʻlaysiz', 'Karta maʼlumotlari bizga kelmaydi'], ['Bosh shifokor yozishadi', 'Kerak boʻlsa, mutaxassis qoʻshiladi']]
 
 /** App only: the ⋯ menu in the top-right corner of the patient login opens the doctor sign-in. The patient login stays the default. */
 function RoleMenu({ wide }: { wide?: boolean }) {
