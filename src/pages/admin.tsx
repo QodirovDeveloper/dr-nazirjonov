@@ -145,14 +145,16 @@ export function AdminDashboard() {
         )}
         <ManualNotes o={manual} />
         <div className="adm-tiles">
-          {ms && tile('card', 'Daromad (cheklar)', ms.approved.total.amount_tiyin, som, `${ms.approved.total.count} ta · konsultatsiya ${ms.approved.consultation.count} · video ${ms.approved.video_section.count}`, '/admin/payments?status=approved')}
-          {(!ms || s.payments.paid.count > 0) && tile('card', ms ? 'Payme / Click' : 'Daromad', s.payments.paid.amount_tiyin, som, `${s.payments.paid.count} ta toʻlov`, '/admin/payments?v=online')}
+          {/* money: from the receipts in manual mode, from Payme/Click only when the server is in online mode */}
+          {ms
+            ? tile('card', 'Daromad', ms.approved.total.amount_tiyin, som, `${ms.approved.total.count} ta · konsultatsiya ${ms.approved.consultation.count} · video ${ms.approved.video_section.count}`, '/admin/payments?status=approved')
+            : manual.off && tile('card', 'Daromad', s.payments.paid.amount_tiyin, som, `${s.payments.paid.count} ta toʻlov`, '/admin/payments')}
           {tile('chat', 'Konsultatsiyalar', s.consultations.total, num, `onlayn ${s.consultations.by_kind.online ?? 0} · klinika ${s.consultations.by_kind.clinic ?? 0}`)}
           {tile('user', 'Yangi bemorlar', s.new_patients, num, undefined, '/admin/patients')}
           {tile('users', 'Faol shifokorlar', s.active_doctors, num, undefined, '/admin/doctors')}
           {ms
             ? tile('refresh', 'Qaytarilgan', ms.refunded.total.amount_tiyin, som, `${ms.refunded.total.count} ta · kutilmoqda ${ms.refund_pending.total.count}`, '/admin/payments?status=refund_pending')
-            : tile('refresh', 'Qaytarilgan', s.payments.refunded.amount_tiyin, som, `${s.payments.refunded.count} ta · kutilmoqda ${s.payments.refund_pending_count}`, '/admin/payments?v=online')}
+            : manual.off && tile('refresh', 'Qaytarilgan', s.payments.refunded.amount_tiyin, som, `${s.payments.refunded.count} ta · kutilmoqda ${s.payments.refund_pending_count}`, '/admin/payments')}
           {tile('clock', 'Javob kutayotgan', s.unanswered_messages, num, 'oxirgi xabar bemordan')}
         </div>
         <section className="card st g12">
@@ -330,17 +332,17 @@ export function AdminPatients() {
 const PAY_CHIP: Record<AdminPayment['status'], [string, string]> = {
   paid: ['done', 'Toʻlangan'], pending: ['pay', 'Kutilmoqda'], cancelled: ['off', 'Bekor qilingan'], refund_pending: ['wait', 'Qaytarilmoqda'], refunded: ['can', 'Qaytarilgan'],
 }
-/** /admin/payments: receipts (manual mode) and the Payme/Click payments. The link picks the tab (?v=online) and a
- *  receipt filter (?status=&target=); ?card=1 opens the card settings. */
+/** /admin/payments: the receipts in manual mode, the Payme/Click payments only when the server is in online mode
+ *  (Payme/Click is not shown next to the receipts). The link picks a receipt filter (?status=&target=); ?card=1
+ *  opens the card settings. */
 export function AdminPayments() {
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const mode = useAdminPayMode()
-  const view = params.get('v') === 'online' ? 'online' : 'receipts'
-  if (mode !== 'manual') return <Page title="Toʻlovlar">{mode ? <OnlinePayments /> : <Skeleton rows={4} />}</Page>
   return (
     <Page title="Toʻlovlar">
-      <Segmented label="Toʻlov turi" items={[['receipts', 'Cheklar'], ['online', 'Payme / Click']]} value={view} onChange={v => setParams(v === 'online' ? { v } : {}, { replace: true })} />
-      {view === 'online' ? <OnlinePayments /> : <ManualReceipts key={params.toString()} status={params.get('status')} target={params.get('target')} card={params.get('card') === '1'} />}
+      {mode === 'manual'
+        ? <ManualReceipts key={params.toString()} status={params.get('status')} target={params.get('target')} card={params.get('card') === '1'} />
+        : mode ? <OnlinePayments /> : <Skeleton rows={4} />}
     </Page>
   )
 }
