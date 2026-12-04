@@ -840,13 +840,21 @@
   .asel option{background:var(--surface);color:var(--ink)}
 }
 
-/* Birth date picker (day / month / year selects) */
+/* Birth date: one field in three parts (day / month / year). A see-through native select lies over each part,
+   so a tap opens the phone's own picker; the part's name moves up once it has a value. */
 @layer components {
-  .bday{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr) minmax(0,1fr);gap:8px}
-  .bdsel{position:relative;padding:0}
-  .bdsel .asel{padding:0 34px 0 14px;height:100%}
-  .bdsel .asel.ph{color:var(--ink-3)}
-  .bdsel .i{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--ink-3)}
+  .bday{display:grid;grid-template-columns:auto minmax(0,.8fr) minmax(0,1.5fr) minmax(0,1fr);align-items:stretch;gap:0;padding:0 0 0 14px}
+  .bday>.i{align-self:center;margin-right:4px;color:var(--ink-3);transition:color .15s}
+  .bday:focus-within>.i{color:var(--focus)}
+  .bdp{position:relative;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;padding:0 12px}
+  .bdp+.bdp::before{content:'';position:absolute;left:0;top:14px;bottom:14px;width:1px;background:var(--line)}
+  .bdc{font-size:15px;line-height:1.2;color:var(--ink-3);transition:color .15s}
+  .bdp.on .bdc{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+  .bdv{font-size:16px;font-weight:600;line-height:1.2;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+  .bdp select{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font:inherit;font-size:16px;color:var(--ink);background:var(--surface)}
+  .bdp option{background:var(--surface);color:var(--ink)}
+  .bdp:hover .bdc{color:var(--ink-2)}
+  .bdp:focus-within .bdc{color:var(--focus)}
 }
 
 /* Motion: the sliding highlight behind the active menu item (Shell Pill). The link keeps its own

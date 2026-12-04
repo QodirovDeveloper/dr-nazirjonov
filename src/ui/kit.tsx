@@ -1,7 +1,7 @@
 /* Design System components (markup and class names match the approved prototype). */
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
 import { CHIP, type ChipKey, type JourneyNode } from '../lib/status'
-import { DW, initials, MONTH_NAMES } from '../lib/format'
+import { DW, initials, MONTH_NAMES, parseBirth } from '../lib/format'
 import { m } from 'motion/react'
 import { reducedMotion, SPRING } from '../lib/motion'
 import { Icon, type IconName } from './Icon'
@@ -313,7 +313,17 @@ export function Wave({ bars = 26, played = 0, seed = 3 }: { bars?: number; playe
 
 /* ---------- Birth date: three taps (day, month, year) instead of typing KK.OO.YYYY ---------- */
 const pad2 = (n: number | string) => String(n).padStart(2, '0')
-/** value / onChange use "KK.OO.YYYY"; an unpicked part stays empty (".03.1990"), which parseBirth rejects. */
+/** Full years at a birth date (YYYY-MM-DD), counted the way the server counts the age. */
+function yearsSince(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const t = new Date()
+  return t.getFullYear() - y - (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d) ? 1 : 0)
+}
+/**
+ * value / onChange use "KK.OO.YYYY"; an unpicked part stays empty (".03.1990"), which parseBirth rejects.
+ * One field in three parts. A native select lies over each part's text, so a tap opens the phone's own picker;
+ * a part's name moves up once it has a value, and a whole date shows the age under the field.
+ */
 export function BirthPicker({ label, value, onChange, error }: { label: string; value: string; onChange: (v: string) => void; error?: string | null }) {
   const id = useId()
   const [d = '', m = '', y = ''] = value.split('.')
@@ -324,24 +334,29 @@ export function BirthPicker({ label, value, onChange, error }: { label: string; 
     const lim = nm ? new Date(+(ny || 2000), +nm, 0).getDate() : 31
     onChange(`${nd && +nd > lim ? pad2(lim) : nd}.${nm}.${ny}`)
   }
-  const sel = (aria: string, v: string, ph: string, opts: [string, string][], on: (v: string) => void) => (
-    <span className="fi bdsel">
-      <select className={cx('asel', !v && 'ph')} value={v} onChange={e => on(e.target.value)} aria-label={aria} aria-invalid={!!error || undefined} aria-describedby={error ? `${id}-e` : undefined}>
-        <option value="" disabled>{ph}</option>
+  const iso = parseBirth(value)
+  const age = iso === null ? null : yearsSince(iso)
+  const part = (name: string, v: string, shown: string, opts: [string, string][], on: (v: string) => void) => (
+    <span className={cx('bdp', v && 'on')}>
+      <span className="bdc" aria-hidden="true">{name}</span>
+      {v && <span className="bdv" aria-hidden="true">{shown}</span>}
+      <select value={v} onChange={e => on(e.target.value)} aria-label={name} aria-invalid={!!error || undefined} aria-describedby={error ? `${id}-e` : age !== null ? `${id}-h` : undefined}>
+        <option value="" disabled>{name}</option>
         {opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
-      <Icon name="chevd" size="s" />
     </span>
   )
   return (
     <div className={cx('fld', error && 'is-e')} role="group" aria-labelledby={`${id}-l`}>
       <span className="fl" id={`${id}-l`}>{label}</span>
-      <div className="bday">
-        {sel('Kun', d, 'Kun', Array.from({ length: max }, (_, i) => [pad2(i + 1), String(i + 1)]), v => set(v, m, y))}
-        {sel('Oy', m, 'Oy', MONTH_NAMES.map((n, i) => [pad2(i + 1), n]), v => set(d, v, y))}
-        {sel('Yil', y, 'Yil', years.map(v => [v, v]), v => set(d, m, v))}
+      <div className="fi bday">
+        <Icon name="cal" />
+        {part('Kun', d, String(+d), Array.from({ length: max }, (_, i) => [pad2(i + 1), String(i + 1)]), v => set(v, m, y))}
+        {part('Oy', m, MONTH_NAMES[+m - 1] ?? '', MONTH_NAMES.map((n, i) => [pad2(i + 1), n]), v => set(d, v, y))}
+        {part('Yil', y, y, years.map(v => [v, v]), v => set(d, m, v))}
       </div>
-      {error && <span className="fe" id={`${id}-e`}><Icon name="alert" size="xs" />{error}</span>}
+      {error ? <span className="fe" id={`${id}-e`}><Icon name="alert" size="xs" />{error}</span>
+        : age !== null ? <span className="fh" id={`${id}-h`}>{age < 1 ? '1 yoshga toʻlmagan' : `${age} yosh`}</span> : null}
     </div>
   )
 }
