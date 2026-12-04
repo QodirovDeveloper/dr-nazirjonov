@@ -840,21 +840,39 @@
   .asel option{background:var(--surface);color:var(--ink)}
 }
 
-/* Birth date: one field in three parts (day / month / year). A see-through native select lies over each part,
-   so a tap opens the phone's own picker; the part's name moves up once it has a value. */
+/* Birth date: one field in three parts (day / month / year); a tap on a part opens a panel of tiles under the field.
+   The part's name moves up once it has a value. */
 @layer components {
   .bday{display:grid;grid-template-columns:auto minmax(0,.8fr) minmax(0,1.5fr) minmax(0,1fr);align-items:stretch;gap:0;padding:0 0 0 14px}
   .bday>.i{align-self:center;margin-right:4px;color:var(--ink-3);transition:color .15s}
-  .bday:focus-within>.i{color:var(--focus)}
-  .bdp{position:relative;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;padding:0 12px}
+  .fld.is-f .bday>.i,.bday:focus-within>.i{color:var(--focus)}
+  .bdp{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;min-width:0;margin:0;padding:0 12px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;outline:none}
   .bdp+.bdp::before{content:'';position:absolute;left:0;top:14px;bottom:14px;width:1px;background:var(--line)}
   .bdc{font-size:15px;line-height:1.2;color:var(--ink-3);transition:color .15s}
   .bdp.on .bdc{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-  .bdv{font-size:16px;font-weight:600;line-height:1.2;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-  .bdp select{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font:inherit;font-size:16px;color:var(--ink);background:var(--surface)}
-  .bdp option{background:var(--surface);color:var(--ink)}
+  .bdv{max-width:100%;font-size:16px;font-weight:600;line-height:1.2;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
   .bdp:hover .bdc{color:var(--ink-2)}
-  .bdp:focus-within .bdc{color:var(--focus)}
+  .bdp.op .bdc,.bdp:focus-visible .bdc{color:var(--focus)}
+  .bdp.op::after{content:'';position:absolute;left:12px;right:12px;bottom:7px;height:2px;border-radius:2px;background:var(--focus)}
+
+  /* the panel of tiles */
+  .bdpop{display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:var(--radius-card);background:var(--surface);box-shadow:var(--shadow-menu);animation:bd-in .16s ease-out}
+  .bdh{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-left:4px}
+  .bdh b{font-size:14px;color:var(--ink)}
+  .bdx{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:var(--surface-2);color:var(--ink-2);cursor:pointer}
+  .bdx:hover{color:var(--ink)}
+  .bdg{position:relative;display:grid;gap:6px;max-height:252px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}
+  .bd-d .bdg{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .bd-m .bdg{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .bd-y .bdg{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bdg button{display:grid;place-items:center;text-align:center;height:42px;min-width:0;padding:0 4px;border:0;border-radius:12px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;transition:background .12s,color .12s,transform .12s}
+  .bd-d .bdg button{height:40px;font-size:14.5px}
+  .bdg button:hover{background:var(--signal-tint);color:var(--signal-ink)}
+  .bdg button:active{transform:scale(.95)}
+  .bdg button.on{background:var(--primary);color:var(--on-primary);font-weight:700}
+  .bdg button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  @keyframes bd-in{from{opacity:0;transform:translateY(-4px)}}
+  @media (prefers-reduced-motion:reduce){.bdpop{animation:none}.bdg button{transition:none}}
 }
 
 /* Motion: the sliding highlight behind the active menu item (Shell Pill). The link keeps its own

@@ -319,13 +319,22 @@ function yearsSince(iso: string) {
   const t = new Date()
   return t.getFullYear() - y - (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d) ? 1 : 0)
 }
+type BirthPart = 'd' | 'm' | 'y'
+const BIRTH_PART: Record<BirthPart, { name: string; title: string }> = {
+  d: { name: 'Kun', title: 'Kunni tanlang' },
+  m: { name: 'Oy', title: 'Oyni tanlang' },
+  y: { name: 'Yil', title: 'Yilni tanlang' },
+}
 /**
  * value / onChange use "KK.OO.YYYY"; an unpicked part stays empty (".03.1990"), which parseBirth rejects.
- * One field in three parts. A native select lies over each part's text, so a tap opens the phone's own picker;
- * a part's name moves up once it has a value, and a whole date shows the age under the field.
+ * One field in three parts (day, month, year). A tap on a part opens a panel of tiles under the field; a pick moves
+ * on to the next empty part, so a whole date takes three taps. A whole date shows the age under the field.
  */
 export function BirthPicker({ label, value, onChange, error }: { label: string; value: string; onChange: (v: string) => void; error?: string | null }) {
   const id = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const grid = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState<BirthPart | null>(null)
   const [d = '', m = '', y = ''] = value.split('.')
   const now = new Date()
   const years = Array.from({ length: now.getFullYear() - 1919 }, (_, i) => String(now.getFullYear() - i))
@@ -336,25 +345,78 @@ export function BirthPicker({ label, value, onChange, error }: { label: string; 
   }
   const iso = parseBirth(value)
   const age = iso === null ? null : yearsSince(iso)
-  const part = (name: string, v: string, shown: string, opts: [string, string][], on: (v: string) => void) => (
-    <span className={cx('bdp', v && 'on')}>
-      <span className="bdc" aria-hidden="true">{name}</span>
-      {v && <span className="bdv" aria-hidden="true">{shown}</span>}
-      <select value={v} onChange={e => on(e.target.value)} aria-label={name} aria-invalid={!!error || undefined} aria-describedby={error ? `${id}-e` : age !== null ? `${id}-h` : undefined}>
-        <option value="" disabled>{name}</option>
-        {opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
-    </span>
-  )
+
+  /* a tap outside or Escape closes the panel */
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(null) }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setOpen(null)
+      box.current?.querySelector<HTMLElement>(`[data-part="${open}"]`)?.focus()
+    }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true) }
+  }, [open])
+  /* the chosen tile (or, for an empty year, the 2000s) is in the middle of the list and has the focus */
+  useEffect(() => {
+    const g = grid.current
+    if (!open || !g) return
+    const t = g.querySelector<HTMLElement>('.on') ?? g.querySelector<HTMLElement>('[data-near]') ?? g.querySelector<HTMLElement>('button')
+    if (!t) return
+    g.scrollTop = t.offsetTop - g.clientHeight / 2 + t.offsetHeight / 2
+    t.focus({ preventScroll: true })
+  }, [open])
+
+  const vals: Record<BirthPart, string> = { d, m, y }
+  const shown: Record<BirthPart, string> = { d: d ? String(+d) : '', m: MONTH_NAMES[+m - 1] ?? '', y }
+  const opts: Record<BirthPart, [string, string][]> = {
+    d: Array.from({ length: max }, (_, i) => [pad2(i + 1), String(i + 1)]),
+    m: MONTH_NAMES.map((n, i) => [pad2(i + 1), n]),
+    y: years.map(v => [v, v]),
+  }
+  const pick = (k: BirthPart, v: string) => {
+    const next = { ...vals, [k]: v }
+    set(next.d, next.m, next.y)
+    /* on to the next part that is still empty, else done */
+    const order: BirthPart[] = ['d', 'm', 'y']
+    const after = order.slice(order.indexOf(k) + 1).find(p => !next[p]) ?? null
+    setOpen(after)
+    if (!after) box.current?.querySelector<HTMLElement>(`[data-part="${k}"]`)?.focus()
+  }
+  const part = (k: BirthPart) => {
+    const v = vals[k], name = BIRTH_PART[k].name
+    return (
+      <button type="button" data-part={k} className={cx('bdp', v && 'on', open === k && 'op')} aria-expanded={open === k} aria-controls={open === k ? `${id}-p` : undefined}
+        aria-label={`${name}: ${v ? shown[k] : 'tanlanmagan'}`} aria-invalid={!!error || undefined} aria-describedby={error ? `${id}-e` : age !== null ? `${id}-h` : undefined}
+        onClick={() => setOpen(o => (o === k ? null : k))}>
+        <span className="bdc">{name}</span>
+        {v && <span className="bdv">{shown[k]}</span>}
+      </button>
+    )
+  }
   return (
-    <div className={cx('fld', error && 'is-e')} role="group" aria-labelledby={`${id}-l`}>
+    <div ref={box} className={cx('fld', error && 'is-e', open && 'is-f')} role="group" aria-labelledby={`${id}-l`}>
       <span className="fl" id={`${id}-l`}>{label}</span>
       <div className="fi bday">
         <Icon name="cal" />
-        {part('Kun', d, String(+d), Array.from({ length: max }, (_, i) => [pad2(i + 1), String(i + 1)]), v => set(v, m, y))}
-        {part('Oy', m, MONTH_NAMES[+m - 1] ?? '', MONTH_NAMES.map((n, i) => [pad2(i + 1), n]), v => set(d, v, y))}
-        {part('Yil', y, y, years.map(v => [v, v]), v => set(d, m, v))}
+        {part('d')}{part('m')}{part('y')}
       </div>
+      {open && (
+        <div className={cx('bdpop', `bd-${open}`)} id={`${id}-p`} role="group" aria-label={BIRTH_PART[open].title}>
+          <div className="bdh">
+            <b>{BIRTH_PART[open].title}</b>
+            <button type="button" className="bdx" aria-label="Yopish" onClick={() => setOpen(null)}><Icon name="x" size="s" /></button>
+          </div>
+          <div className="bdg" ref={grid}>
+            {opts[open].map(([k, l]) => (
+              <button key={k} type="button" className={cx(k === vals[open] && 'on')} aria-pressed={k === vals[open]} data-near={open === 'y' && k === '2000' ? '' : undefined} onClick={() => pick(open, k)}>{l}</button>
+            ))}
+          </div>
+        </div>
+      )}
       {error ? <span className="fe" id={`${id}-e`}><Icon name="alert" size="xs" />{error}</span>
         : age !== null ? <span className="fh" id={`${id}-h`}>{age < 1 ? '1 yoshga toʻlmagan' : `${age} yosh`}</span> : null}
     </div>
