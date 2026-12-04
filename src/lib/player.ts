@@ -4,6 +4,8 @@
    - POST /videos/{id}/playback/ gives master_url; hls.js plays it with no Authorization header (the link has its token).
    - 401/403 from the stream (the token ended): playback is asked again and the lesson goes on from the same second.
    - 409 too_many_streams, from playback or from any stream request: "Boshqa qurilmada tomosha qilinmoqda".
+   - 403 subscription_required (manual payment: no paid month for this section, or it ended), from playback or from
+     the master and key requests: 'locked', and the page offers the payment screen. Other 403s are a spent token.
    - Quality is automatic; the menu lists the server's renditions. Speed is a player setting (0.5x–2x).
    - Full screen: the browser's own on the web; in the Android app (its WebView has none) the player covers the screen,
      the system bars hide and the screen turns to landscape. A phone turned sideways goes full screen by itself. */
@@ -17,7 +19,7 @@ import { drawJpeg, settle, THUMB_WIDTH, thumbLevel } from './frameGrab'
 import { IS_APP } from './platform'
 import { guardScreen } from './secureScreen'
 
-export type PlayerPhase = 'idle' | 'loading' | 'ready' | 'busy' | 'offline' | 'error'
+export type PlayerPhase = 'idle' | 'loading' | 'ready' | 'busy' | 'offline' | 'locked' | 'error'
 export interface Quality { level: number; name: string; height: number }
 export interface PlayerState {
   id: string | null
@@ -166,6 +168,7 @@ async function begin(id: string, at: number, autoplay: boolean) {
 function failed(e: unknown) {
   const code = errorCode(e)
   if (code === 'too_many_streams') { busy(); return }
+  if (code === 'subscription_required') { locked(); return }
   if ((code === null || code === 'network') && !navigator.onLine) { set({ phase: 'offline', error: null }); return }
   set({ phase: 'error', error: code === 'network' ? TEXT.network : errorText(e) })
 }
@@ -239,7 +242,7 @@ function bodyCode(d: ErrorData): string | null {
 function onError(h: HlsClass, H: HlsCtor, d: ErrorData) {
   if (h !== hls) return
   const status = statusOf(d)
-  if (status === 401 || status === 403) { renew(); return }
+  if (status === 401 || status === 403) { if (bodyCode(d) === 'subscription_required') locked(); else renew(); return }
   if (status === 409) {
     const code = bodyCode(d)
     if (!code || code === 'too_many_streams') busy()
@@ -278,6 +281,12 @@ function busy() {
   hls?.stopLoad()
   video?.pause()
   set({ phase: 'busy', waiting: false })
+}
+/** The section's month is not paid (or ended): the stream stops; "Qayta urinish" would only fail again. */
+function locked() {
+  hls?.stopLoad()
+  video?.pause()
+  set({ phase: 'locked', waiting: false, error: null })
 }
 /** "Qayta urinish" after busy, offline or an error. */
 export function retryPlayer() { renewals = []; mediaFixes = 0; reopen(true) }

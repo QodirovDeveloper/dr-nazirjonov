@@ -1,7 +1,8 @@
 /* The clinic admin's panel (/admin/*): figures, doctors, patients, payments, services and one-time password codes.
-   Only what the backend offers under /admin/ (openapi.json); no medical data is shown here. */
+   Only what the backend offers under /admin/ (openapi.json); no medical data is shown here. Manual payment (the card,
+   receipts, refunds, its report) lives in pages/adminPay.tsx. */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { api, errorStatus, errorText, IS_MOCK } from '../api'
 import type { AdminDoctor, AdminPatient, AdminPayment, AdminService, ReportSummary, ResetCode, Specialty } from '../api/types'
 import { Shell } from '../layout/Shell'
@@ -12,6 +13,7 @@ import { toast, useAuth } from '../stores/app'
 import { Icon, type IconName } from '../ui/Icon'
 import { Avatar, Button, CountUp, Empty, ErrorBlock, Field, Note, PasswordField, PhoneField, Segmented, Skeleton, Switch, TextArea } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
+import { ManualNotes, ManualReceipts, useAdminPayMode, useManualOverview } from './adminPay'
 import { ThemeRow } from './misc'
 
 /* ---------- shared ---------- */
@@ -118,7 +120,10 @@ export function AdminDashboard() {
   const { data: s, err, load } = useLoad<ReportSummary>(fn)
   const svcFn = useCallback(() => api.admin.services.list(), [])
   const { data: services } = useLoad(svcFn)
-  const noIkpu = services?.filter(x => x.is_active && x.price_tiyin > 0 && (!x.ikpu_code || !x.package_code)) ?? []
+  const manual = useManualOverview(+days)
+  const ms = manual.sum
+  /* IKPU and package codes matter for Payme/Click only: online mode */
+  const noIkpu = (manual.off ? services?.filter(x => x.is_active && x.price_tiyin > 0 && (!x.ikpu_code || !x.package_code)) : null) ?? []
   let n = 0
   const tile = (ic: IconName, label: string, value: number, fmt: (v: number) => string, sub?: ReactNode, to?: string) => (
     <button type="button" className="card adm-tile" style={{ '--i': n++ } as CSSProperties} onClick={to ? () => nav(to) : undefined} disabled={!to} aria-label={`${label}: ${fmt(value)}`}>
@@ -138,12 +143,16 @@ export function AdminDashboard() {
             {noIkpu.map(x => x.name).join(', ')}: IKPU yoki qadoq kodi kiritilmagan, toʻlov ishlamaydi. <button type="button" className="lnk sm" onClick={() => nav('/admin/services')}>Xizmatlarni ochish</button>
           </Note>
         )}
+        <ManualNotes o={manual} />
         <div className="adm-tiles">
-          {tile('card', 'Daromad', s.payments.paid.amount_tiyin, som, `${s.payments.paid.count} ta toʻlov`, '/admin/payments')}
+          {ms && tile('card', 'Daromad (cheklar)', ms.approved.total.amount_tiyin, som, `${ms.approved.total.count} ta · konsultatsiya ${ms.approved.consultation.count} · video ${ms.approved.video_section.count}`, '/admin/payments?status=approved')}
+          {(!ms || s.payments.paid.count > 0) && tile('card', ms ? 'Payme / Click' : 'Daromad', s.payments.paid.amount_tiyin, som, `${s.payments.paid.count} ta toʻlov`, '/admin/payments?v=online')}
           {tile('chat', 'Konsultatsiyalar', s.consultations.total, num, `onlayn ${s.consultations.by_kind.online ?? 0} · klinika ${s.consultations.by_kind.clinic ?? 0}`)}
           {tile('user', 'Yangi bemorlar', s.new_patients, num, undefined, '/admin/patients')}
           {tile('users', 'Faol shifokorlar', s.active_doctors, num, undefined, '/admin/doctors')}
-          {tile('refresh', 'Qaytarilgan', s.payments.refunded.amount_tiyin, som, `${s.payments.refunded.count} ta · kutilmoqda ${s.payments.refund_pending_count}`, '/admin/payments')}
+          {ms
+            ? tile('refresh', 'Qaytarilgan', ms.refunded.total.amount_tiyin, som, `${ms.refunded.total.count} ta · kutilmoqda ${ms.refund_pending.total.count}`, '/admin/payments?status=refund_pending')
+            : tile('refresh', 'Qaytarilgan', s.payments.refunded.amount_tiyin, som, `${s.payments.refunded.count} ta · kutilmoqda ${s.payments.refund_pending_count}`, '/admin/payments?v=online')}
           {tile('clock', 'Javob kutayotgan', s.unanswered_messages, num, 'oxirgi xabar bemordan')}
         </div>
         <section className="card st g12">
@@ -321,7 +330,21 @@ export function AdminPatients() {
 const PAY_CHIP: Record<AdminPayment['status'], [string, string]> = {
   paid: ['done', 'Toʻlangan'], pending: ['pay', 'Kutilmoqda'], cancelled: ['off', 'Bekor qilingan'], refund_pending: ['wait', 'Qaytarilmoqda'], refunded: ['can', 'Qaytarilgan'],
 }
+/** /admin/payments: receipts (manual mode) and the Payme/Click payments. The link picks the tab (?v=online) and a
+ *  receipt filter (?status=&target=); ?card=1 opens the card settings. */
 export function AdminPayments() {
+  const [params, setParams] = useSearchParams()
+  const mode = useAdminPayMode()
+  const view = params.get('v') === 'online' ? 'online' : 'receipts'
+  if (mode !== 'manual') return <Page title="Toʻlovlar">{mode ? <OnlinePayments /> : <Skeleton rows={4} />}</Page>
+  return (
+    <Page title="Toʻlovlar">
+      <Segmented label="Toʻlov turi" items={[['receipts', 'Cheklar'], ['online', 'Payme / Click']]} value={view} onChange={v => setParams(v === 'online' ? { v } : {}, { replace: true })} />
+      {view === 'online' ? <OnlinePayments /> : <ManualReceipts key={params.toString()} status={params.get('status')} target={params.get('target')} card={params.get('card') === '1'} />}
+    </Page>
+  )
+}
+function OnlinePayments() {
   const fn = useCallback(() => api.admin.payments.list(), [])
   const { data, err, load } = useLoad<AdminPayment[]>(fn)
   const [f, setF] = useState<'all' | 'paid' | 'refunded' | 'other'>('all')
@@ -334,7 +357,7 @@ export function AdminPayments() {
     if (refund && await run(async () => { await api.admin.payments.refund(refund.id) })) { toast('Toʻlov qaytarildi'); close(); load() }
   }
   return (
-    <Page title="Toʻlovlar">
+    <>
       <div className="hsc"><Segmented label="Holat" items={[['all', 'Hammasi'], ['paid', 'Toʻlangan'], ['refunded', 'Qaytarilgan'], ['other', 'Bekor / kutilmoqda']]} value={f} onChange={setF} /></div>
       <State err={err} data={data} load={load} empty={<Empty icon="card" title="Toʻlov yoʻq" text="Bemor toʻlov qilganda shu yerda chiqadi." />} />
       {data && (
@@ -365,7 +388,7 @@ export function AdminPayments() {
           </div>
         </Overlay>
       )}
-    </Page>
+    </>
   )
 }
 

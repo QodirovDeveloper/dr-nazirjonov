@@ -13,14 +13,17 @@ import { Chat } from './pages/chat'
 import { ConsultationDetail, Consultations } from './pages/consultations'
 import { DoctorNotifications, DoctorProfile } from './pages/doctor/account'
 import { DoctorDialogs } from './pages/doctor/dialogs'
+import { PaymentReviews } from './pages/doctor/payments'
 import { Registry } from './pages/doctor/registry'
 import { Schedule } from './pages/doctor/schedule'
 import { Workplace } from './pages/doctor/work'
 import { Home } from './pages/home'
 import { ClinicVisit, DoctorPage, Doctors, Notifications, Profile, PushPrompt } from './pages/misc'
 import { NewConsultation, PaymentResult } from './pages/newConsultation'
+import { ConsultationPay } from './pages/pay'
 import { RecordPage, Records } from './pages/records'
 import { TgGateScreen, TgLink, TgOutside } from './pages/telegram'
+import { VideoPay } from './pages/videoPay'
 import { VideoSectionPage, VideoSections, VideoWatch } from './pages/videos'
 import { useAuth, useData, type Role } from './stores/app'
 import { useDoctor } from './stores/doctor'
@@ -114,6 +117,7 @@ export default function App() {
           <Route path="/consultations" element={<Private><Consultations /></Private>} />
           <Route path="/consultations/:id" element={<Private><ConsultationDetail /></Private>} />
           <Route path="/consultations/:id/chat" element={<Private><Chat /></Private>} />
+          <Route path="/consultations/:id/pay" element={<Private><ConsultationPay /></Private>} />
           <Route path="/records" element={<Private><Records /></Private>} />
           <Route path="/records/:id" element={<Private><RecordPage /></Private>} />
           <Route path="/clinic/:id" element={<Private><ClinicVisit /></Private>} />
@@ -123,10 +127,13 @@ export default function App() {
           <Route path="/profile" element={<Private><Profile /></Private>} />
           <Route path="/videos" element={<Private><VideoSections /></Private>} />
           <Route path="/videos/:sid" element={<Private><VideoSectionPage /></Private>} />
+          <Route path="/videos/:sid/pay" element={<Private><VideoPay /></Private>} />
           <Route path="/videos/:sid/:vid" element={<Private><VideoWatch /></Private>} />
           <Route path="/doctor" element={<DoctorOnly><Workplace view="queue" /></DoctorOnly>} />
           <Route path="/doctor/active" element={<DoctorOnly><Workplace view="active" /></DoctorOnly>} />
           <Route path="/doctor/c/:id" element={<DoctorOnly><Workplace view="case" /></DoctorOnly>} />
+          <Route path="/doctor/payments" element={<DoctorOnly><PaymentReviews /></DoctorOnly>} />
+          <Route path="/doctor/payments/:id" element={<DoctorOnly><PaymentReviews /></DoctorOnly>} />
           <Route path="/doctor/schedule" element={<DoctorOnly><Schedule /></DoctorOnly>} />
           <Route path="/doctor/registry" element={<DoctorOnly><Registry /></DoctorOnly>} />
           <Route path="/doctor/notifications" element={<DoctorOnly><DoctorNotifications /></DoctorOnly>} />

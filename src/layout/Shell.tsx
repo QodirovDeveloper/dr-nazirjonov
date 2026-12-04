@@ -7,6 +7,7 @@ import { initials } from '../lib/format'
 import { enterPage, SPRING } from '../lib/motion'
 import { useStickToBottom } from '../lib/stickBottom'
 import { useAuth, useData } from '../stores/app'
+import { useDoctor } from '../stores/doctor'
 import { Icon, Spike, type IconName } from '../ui/Icon'
 import { Face, IconButton } from '../ui/kit'
 
@@ -19,9 +20,11 @@ function Pill({ on, group }: { on: boolean; group: string }) {
 }
 const PATIENT_NAV: NavItem[] = [['/', 'Asosiy', 'home'], ['/consultations', 'Konsultatsiyalar', 'chat', 'Suhbatlar'], ['/records', 'Xulosalar', 'doc'], ['/videos', 'Videolar', 'video'], ['/profile', 'Profil', 'user']]
 /** The doctor's menu: four tabs on the phone, three rail items on wider screens (prototype NAV.docPh / docLp). */
-function doctorNav(dc: DeviceClass, chief: boolean): NavItem[] {
-  if (dc === 'ph') return [['/doctor', chief ? 'Navbat' : 'Yoʻnaltirilgan', 'queue'], ['/doctor/active', 'Suhbatlar', 'chat'], ['/doctor/schedule', 'Klinika', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
-  return [['/doctor', 'Konsultatsiyalar', 'queue'], ['/doctor/schedule', 'Klinika jadvali', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
+/* receipts: the chief in manual payment mode also checks payment receipts (a fifth tab, a fourth rail item) */
+const RECEIPTS: NavItem = ['/doctor/payments', 'Cheklar', 'card']
+function doctorNav(dc: DeviceClass, chief: boolean, receipts = false): NavItem[] {
+  if (dc === 'ph') return [['/doctor', chief ? 'Navbat' : 'Yoʻnaltirilgan', 'queue'], ...(receipts ? [RECEIPTS] : []), ['/doctor/active', 'Suhbatlar', 'chat'], ['/doctor/schedule', 'Klinika', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
+  return [['/doctor', 'Konsultatsiyalar', 'queue'], ...(receipts ? [RECEIPTS] : []), ['/doctor/schedule', 'Klinika jadvali', 'cal'], ['/doctor/registry', 'Reyestr', 'grid']]
 }
 /** The clinic admin: six sections, the same on every screen. */
 const ADMIN_NAV: NavItem[] = [['/admin', 'Panel', 'grid'], ['/admin/doctors', 'Shifokorlar', 'users'], ['/admin/patients', 'Bemorlar', 'user'], ['/admin/payments', 'Toʻlovlar', 'card'], ['/admin/services', 'Xizmatlar', 'tag'], ['/admin/videos', 'Videolar', 'video']]
@@ -36,6 +39,7 @@ function patientKey(path: string) {
   return ''
 }
 function doctorKey(path: string, dc: DeviceClass) {
+  if (path.startsWith('/doctor/payments')) return '/doctor/payments'
   if (path.startsWith('/doctor/schedule')) return '/doctor/schedule'
   if (path.startsWith('/doctor/registry')) return '/doctor/registry'
   if (path.startsWith('/doctor/notifications') || path.startsWith('/doctor/profile')) return ''
@@ -50,6 +54,8 @@ function useWho() {
   const me = useAuth(s => s.me)
   const doctor = useAuth(s => s.doctor)
   const admin = useAuth(s => s.admin)
+  /* the chief's receipts: the section shows once the list was read (manual mode), with a dot while some wait */
+  const reviews = useDoctor(s => s.reviews)
   if (role === 'admin') {
     return {
       nav: ADMIN_NAV, key: adminKey, name: admin?.full_name ?? '', ini: admin ? initials(admin.full_name) : '', sub: 'Administrator',
@@ -58,7 +64,8 @@ function useWho() {
   }
   if (role === 'doctor') {
     return {
-      nav: doctorNav(dc, !!doctor?.is_chief), key: (p: string) => doctorKey(p, dc),
+      nav: doctorNav(dc, !!doctor?.is_chief, !!doctor?.is_chief && reviews !== null), key: (p: string) => doctorKey(p, dc),
+      dot: { '/doctor/payments': !!reviews?.length } as Record<string, boolean>,
       name: doctor?.full_name ?? '', ini: doctor ? initials(doctor.full_name) : '', img: doctor?.image ?? null, sub: doctor ? doctorSub(doctor) : '',
       notifications: '/doctor/notifications' as string | null, profile: '/doctor/profile', login: '/staff/login',
     }
@@ -149,7 +156,7 @@ function TabBar() {
     <nav className="tabbar" aria-label="Asosiy menyu">
       {who.nav.map(([to, label, ic, short]) => (
         <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined} aria-label={short ? label : undefined}>
-          <Pill on={to === k} group="tab-pill" /><Icon name={ic} /><span>{short ?? label}</span>
+          <Pill on={to === k} group="tab-pill" /><Icon name={ic} />{who.dot?.[to] && <i className="dot" />}<span>{short ?? label}</span>
         </NavLink>
       ))}
     </nav>
@@ -176,7 +183,7 @@ function Rail() {
     <aside className="rail" aria-label="Asosiy menyu">
       <span className="lg"><Spike /></span>
       {who.nav.map(([to, label, ic]) => (
-        <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}><Pill on={to === k} group="rail-pill" /><Icon name={ic} /><span>{label}</span></NavLink>
+        <NavLink key={to} to={to} className={to === k ? 'on' : ''} aria-current={to === k ? 'page' : undefined}><Pill on={to === k} group="rail-pill" /><Icon name={ic} />{who.dot?.[to] && <i className="dot" />}<span>{label}</span></NavLink>
       ))}
       <div className="bot">
         {who.notifications && <NavLink to={who.notifications} className={pathname.startsWith(who.notifications) ? 'on' : ''}><Pill on={pathname.startsWith(who.notifications)} group="rail-pill" /><Icon name="bell" />{unread > 0 && <i className="dot" />}<span>Xabarlar</span></NavLink>}

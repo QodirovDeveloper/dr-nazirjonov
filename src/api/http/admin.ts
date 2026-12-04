@@ -5,6 +5,7 @@ import type { AdminDoctor, AdminDoctorInput, AdminPatient, AdminPayment, AdminSe
 import { assetUrl } from '../config'
 import { del, get, patch, post } from './client'
 import { adminVideos } from './videos'
+import { manualAdmin } from './manual'
 import type { AdminMeOut, AdminPaymentOut, AdminServiceOut as ServiceOut, DoctorOut, PageAdminPaymentOut, PageDoctorOut, PagePatientOut, PageServiceOut, PatientOut, ResetCodeOut } from './schema'
 
 const doctorOf = (d: DoctorOut): AdminDoctor => ({ id: d.id, full_name: d.full_name, phone: d.phone, bio: d.bio ?? null, specialty: d.specialty as Specialty, is_chief: d.is_chief, is_active: d.is_active, created_at: d.created_at, image: assetUrl(d.image) })
@@ -40,4 +41,6 @@ export const adminSide: MockApi['admin'] = {
   /** DELETE /admin/telegram-links/{type}/{id}/: unlinks Telegram and signs the account out on every device (404: not linked). */
   telegramUnlink: async (account_type: 'patient' | 'doctor', account_id: string) => { await del(`/admin/telegram-links/${account_type}/${account_id}/`); return { ok: true } },
   videos: adminVideos,
+  /* manual mode: the clinic card, receipts, refunds and the report (manual.ts) */
+  ...manualAdmin,
 }

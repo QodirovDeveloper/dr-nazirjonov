@@ -28,18 +28,18 @@ function Watermark({ text }: { text: string }) {
   return <span className="vp-wm" style={{ left: `${pos.x}%`, top: `${pos.y}%`, opacity: shown ? undefined : 0 }} aria-hidden="true">{text}</span>
 }
 
-function Message({ icon, title, text, action }: { icon: IconName; title: string; text?: string; action?: { label: string; run: () => void } }) {
+function Message({ icon, title, text, action }: { icon: IconName; title: string; text?: string; action?: { label: string; run: () => void; icon?: IconName } }) {
   return (
     <div className="vp-msg" role="alert">
       <span className="vp-msg-ic"><Icon name={icon} /></span>
       <b>{title}</b>
       {text && <p>{text}</p>}
-      {action && <button type="button" className="vp-btn" onClick={action.run}><Icon name="refresh" size="s" />{action.label}</button>}
+      {action && <button type="button" className="vp-btn" onClick={action.run}><Icon name={action.icon ?? 'refresh'} size="s" />{action.label}</button>}
     </div>
   )
 }
 
-export function VideoPlayer({ videoId, title, poster, next, compact }: {
+export function VideoPlayer({ videoId, title, poster, next, compact, onLocked }: {
   videoId: string
   title: string
   poster?: string | null
@@ -47,6 +47,8 @@ export function VideoPlayer({ videoId, title, poster, next, compact }: {
   next?: { title: string; open: () => void } | null
   /** rounded frame inside a card (wide screens, the admin preview) */
   compact?: boolean
+  /** 403 subscription_required (manual payment): opens the section's payment screen */
+  onLocked?: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const place = useRef<HTMLDivElement>(null)
@@ -109,6 +111,7 @@ export function VideoPlayer({ videoId, title, poster, next, compact }: {
 
   let message = null
   if (mine && s.phase === 'busy') message = <Message icon="users" title="Boshqa qurilmada tomosha qilinmoqda" text="Bir hisobdan bir vaqtda 2 ta qurilmada koʻrish mumkin. Boshqasida toʻxtatib, qayta urinib koʻring." action={{ label: 'Qayta urinish', run: retryPlayer }} />
+  else if (mine && s.phase === 'locked') message = <Message icon="lock" title="Obuna faol emas" text="Bu boʻlim darslari oylik obuna bilan ochiladi. Davom etish uchun boʻlimni 1 oyga oching." action={onLocked ? { label: 'Boʻlimni ochish', icon: 'card', run: () => { void setFull(false); onLocked() } } : undefined} />
   else if (mine && s.phase === 'offline') message = <Message icon="wifi" title="Internet yoʻq" text="Ulanish tiklanganda video oʻzi davom etadi." action={{ label: 'Qayta urinish', run: retryPlayer }} />
   else if (mine && s.phase === 'error') message = <Message icon="alert" title="Video ochilmadi" text={s.error ?? undefined} action={{ label: 'Qayta urinish', run: retryPlayer }} />
 

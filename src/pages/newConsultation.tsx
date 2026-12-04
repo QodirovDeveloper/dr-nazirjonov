@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { m as motion } from 'motion/react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { create } from 'zustand'
 import { api, errorText, IS_MOCK } from '../api'
 import type { Payment, PaymentProvider } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { countdown, dateTime, som } from '../lib/format'
+import { payPath } from '../lib/pay'
 import { POP_SPRING } from '../lib/motion'
 import { TG } from '../lib/telegram'
 import type { JourneyNode } from '../lib/status'
-import { useData } from '../stores/app'
+import { toast, useData } from '../stores/app'
+import { usePay, usePayMode } from '../stores/pay'
 import { Icon } from '../ui/Icon'
-import { Button, JourneyH, JourneyV, Note, Radio, TextArea } from '../ui/kit'
+import { Button, JourneyH, JourneyV, Note, Radio, Skeleton, TextArea } from '../ui/kit'
 import { useConsultations, useOnlineService } from './common'
 
 const WIZ = ['Xizmat', 'Shikoyat', 'Toʻlov']
 const WIZQ = ['Qaysi xizmat kerak?', 'Nima bezovta qilyapti?', 'Toʻlovni tasdiqlang']
+/* manual payment mode: the last step places the order, the payment screen then shows the card and takes the receipt */
+const WIZQ_MANUAL = 'Buyurtmani tasdiqlang'
 const QUICK = ['Qachondan beri?', 'Qayerda?', 'Nimadan kuchayadi?', 'Dori ichdingizmi?']
 
 const useDraft = create<{ complaint: string; provider: PaymentProvider; set: (p: Partial<{ complaint: string; provider: PaymentProvider }>) => void }>(set => ({
@@ -32,6 +36,9 @@ export function NewConsultation() {
   const svc = useOnlineService()
   const { list } = useConsultations()
   const draft = useDraft()
+  const mode = usePayMode()
+  const infoError = usePay(s => s.infoError)
+  const manual = mode === 'manual'
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const pending = list?.find(c => c.status === 'pending_payment' && c.kind === 'online') ?? null
@@ -40,7 +47,20 @@ export function NewConsultation() {
   const price = order ? som(order.price_tiyin) : svc ? som(svc.price_tiyin) : ''
   const go = (step: number) => setQs(p => { const x = new URLSearchParams(p); x.set('step', String(step)); return x })
 
+  /* manual mode: placing the order leads to its payment screen (card and receipt) */
+  const order_ = async () => {
+    setBusy(true); setErr(null)
+    try {
+      if (!order && pending) { toast('Sizda toʻlanmagan buyurtma bor: avval uni toʻlang yoki bekor qiling', 'info'); nav(payPath(pending.id)); return }
+      const c = order?.status === 'pending_payment' ? order : await api.consultations.create(svc?.id ?? 'svc-online', draft.complaint)
+      await useData.getState().loadConsultations()
+      draft.set({ complaint: '' })
+      nav(payPath(c.id), { replace: true })
+    } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
+  }
   const pay = async () => {
+    if (manual) { await order_(); return }
+    if (!mode) { setErr(infoError ?? 'Toʻlov usuli hali aniqlanmadi. Bir oz kuting.'); void usePay.getState().loadInfo(true); return }
     setBusy(true); setErr(null)
     try {
       /* one unpaid order at a time (the server answers 409 to a second one): pay the open order, and keep a new
@@ -69,10 +89,10 @@ export function NewConsultation() {
     setErr(null)
     if (n < 2) go(n + 1); else pay()
   }
-  const ctaText = n < 2 ? 'Davom etish' : `${price} toʻlash`
+  const ctaText = n < 2 ? 'Davom etish' : manual ? 'Buyurtma berish' : `${price} toʻlash`
   const left = pending?.expires_at ? countdown(Date.parse(pending.expires_at) - Date.now()) : ''
   const pendNote = pending && n < 2 && !orderId ? (
-    <div className="note warn"><Icon name="clock" size="s" /><span className="gr">Toʻlanmagan buyurtmangiz bor · <b className="tn">{left}</b> qoldi</span><Button kind="sec" size="xs" onClick={() => setQs({ step: '2', order: pending.id })}>Davom ettirish</Button></div>
+    <div className="note warn"><Icon name="clock" size="s" /><span className="gr">Toʻlanmagan buyurtmangiz bor · <b className="tn">{left}</b> qoldi</span><Button kind="sec" size="xs" onClick={() => (manual ? nav(payPath(pending.id)) : setQs({ step: '2', order: pending.id }))}>Davom ettirish</Button></div>
   ) : null
 
   let step
@@ -99,6 +119,26 @@ export function NewConsultation() {
         </div>
       </>
     )
+  } else if (manual || !mode) {
+    step = (
+      <>
+        <section className="card st g12">
+          <div className="rw bt"><span className="sm mu">{svc?.name ?? 'Onlayn konsultatsiya'}</span><b className="tn">{price}</b></div>
+          <div className="rw top g10"><span className="gr st g4"><span className="xs mu2">Shikoyat</span><span className="sm ell2">{draft.complaint || order?.complaint}</span></span>{!order && <Button kind="gh" size="xs" onClick={() => go(1)}>Tahrirlash</Button>}</div>
+        </section>
+        {manual ? (
+          <section className="card st g12"><span className="lbl">Toʻlov qanday boʻladi</span>
+            <ol className="steps">
+              <li><span className="sn">1</span><span className="sm">Buyurtma berasiz — klinika kartasi raqami chiqadi.</span></li>
+              <li><span className="sn">2</span><span className="sm">Istalgan toʻlov ilovasida <b className="tn">{price}</b> ni shu kartaga oʻtkazasiz.</span></li>
+              <li><span className="sn">3</span><span className="sm">Chekni (skrinshot yoki PDF) yuborasiz. Bosh shifokor tasdiqlagach, suhbat ochiladi.</span></li>
+            </ol>
+          </section>
+        ) : infoError ? <Note tone="bad" icon="alert">{infoError} <Button kind="gh" size="xs" onClick={() => void usePay.getState().loadInfo(true)}>Qayta urinish</Button></Note> : <Skeleton rows={2} />}
+        {err && <Note tone="bad" icon="alert">{err}</Note>}
+        <p className="xs mu2">Buyurtma 24 soat ichida chek yuborilmasa, avtomatik yopiladi.</p>
+      </>
+    )
   } else {
     step = (
       <>
@@ -119,6 +159,7 @@ export function NewConsultation() {
       </>
     )
   }
+  if (manual && n === 2 && order?.status === 'pending_payment') return <Navigate to={payPath(order.id)} replace />
   const nodes: JourneyNode[] = WIZ.concat(['Shifokor']).map((w, i) => ({ c: i < n ? 'd' : i === n ? 'n' : 'x', b: w, s: '' }))
   const back = () => (n > 0 ? go(n - 1) : nav('/'))
 
@@ -128,13 +169,13 @@ export function NewConsultation() {
         foot={<div className="fbar"><span className="st"><span className="xs" style={{ opacity: 0.7 }}>Jami</span><b className="tn">{price}</b></span><Button kind="sig" loading={busy} onClick={next}>{ctaText}</Button></div>}>
         <div className="st g16" style={{ padding: '4px 18px 120px' }}>
           <JourneyH nodes={nodes} small />
-          <h1 className="h1">{WIZQ[n]}</h1>
+          <h1 className="h1">{n === 2 && manual ? WIZQ_MANUAL : WIZQ[n]}</h1>
           {step}
         </div>
       </Shell>
     )
   }
-  const side = ['Onlayn · ' + price, '1–3 gap', 'Payme yoki Click', 'Toʻlovdan keyin yozishadi']
+  const side = ['Onlayn · ' + price, '1–3 gap', manual ? 'Karta oʻtkazmasi va chek' : 'Payme yoki Click', 'Toʻlovdan keyin yozishadi']
   return (
     <Shell>
       <div className={dc === 'lp' ? 'cols' : 'st'} style={dc === 'lp' ? { padding: '44px 52px', gap: 40, gridTemplateColumns: '300px minmax(0,1fr)' } : { padding: 32, gap: 24 }}>
@@ -143,7 +184,7 @@ export function NewConsultation() {
           <JourneyV nodes={WIZ.concat(['Bosh shifokor']).map((w, i) => ({ c: i < n ? 'd' : i === n ? 'n' : 'x', b: w, s: side[i] }))} />
         </div>
         <section className="card st g20" style={{ padding: 28, maxWidth: 640 }}>
-          <h2 className="h1">{WIZQ[n]}</h2>
+          <h2 className="h1">{n === 2 && manual ? WIZQ_MANUAL : WIZQ[n]}</h2>
           {step}
           <div className="rw g8">{n > 0 && <Button kind="sec" onClick={back}>Orqaga</Button>}<span className="sp" /><Button loading={busy} onClick={next}>{ctaText}</Button></div>
         </section>
@@ -154,7 +195,7 @@ export function NewConsultation() {
 
 /** Return page after the provider (Payme / Click). The webhook is the source of truth, so we poll the payment. */
 /** Payment accepted: the green circle pops in, then the tick draws itself. */
-function PaidBadge() {
+export function PaidBadge() {
   return (
     <motion.span className="pres ok" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={POP_SPRING}>
       <svg className="i xl" viewBox="0 0 24 24" aria-hidden="true">

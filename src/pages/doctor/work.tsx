@@ -17,6 +17,7 @@ import { findCase, useDoctor, useDoctorUi, type WorkTab } from '../../stores/doc
 import { Icon } from '../../ui/Icon'
 import { Avatar, Button, Empty, ErrorBlock, IconButton, Segmented, Skeleton } from '../../ui/kit'
 import { AcceptButton, ChatFoot, copyText, DoctorThread, History, MiniLine, QueuePanel, RecordForm, SignButton, useVisitActions } from './parts'
+import { ReviewsBanner } from './payments'
 
 type View = 'queue' | 'active' | 'case'
 interface Item { c: DoctorCase; k: 'q' | 'a' | 'r' }
@@ -95,6 +96,7 @@ function WorkTable({ selId }: { selId: string | null }) {
       <div className="wkB">
         <div className="bmain">
           <div className="rw bt g16 wr" style={{ marginBottom: 14 }}><h1 className="h1">{chief ? 'Konsultatsiyalar' : 'Yoʻnaltirilgan bemorlar'}</h1>{legend}</div>
+          {chief && <div style={{ marginBottom: 12 }}><ReviewsBanner /></div>}
           <m.div className="btable" layoutScroll>{table}</m.div>
         </div>
         <Panel cs={cs} />
@@ -225,6 +227,7 @@ function CaseList({ kind }: { kind: 'queue' | 'active' | 'all' }) {
     <Shell title={title}>
       <div className="st g12" style={dc === 'tb' ? { padding: '28px 20px 24px', maxWidth: 680, margin: '0 auto' } : { padding: '6px 20px 24px' }}>
         <div className="rw bt"><h1 className="h1">{title}</h1><span className="tn mu">{arr.length} ta</span></div>
+        {chief && kind !== 'active' && <ReviewsBanner />}
         <div className="st g10">{rows}</div>
       </div>
     </Shell>

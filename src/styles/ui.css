@@ -1129,4 +1129,65 @@
   .avd-cur .avd-pick-img{flex-basis:112px;width:112px}
   .avd-auto{display:inline-flex;align-items:center;gap:8px}
   .avd-dot{width:8px;height:8px;border-radius:50%;background:var(--signal);animation:blink 1s ease-in-out infinite}
+
+  /* manual payment (pages/pay.tsx): the clinic card, the sum, the receipt picker and file */
+  .paycard{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:18px;padding:20px 20px 16px;border-radius:22px;background:var(--grad-hero);color:var(--on-primary);box-shadow:0 14px 32px rgba(9,39,71,.24);isolation:isolate}
+  .paycard .i{color:var(--signal-soft)}
+  .pc-l{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--on-ink-muted)}
+  .pc-num{font-size:clamp(20px,6.2vw,26px);font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap;user-select:all}
+  .pc-h{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--on-ink-muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pc-copy{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;height:36px;padding:0 14px;border-radius:999px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--glass-line);color:var(--on-primary);font-size:13px;font-weight:600}
+  .pc-copy .i{color:var(--on-primary)}
+  .pc-copy:hover{background:rgba(255,255,255,.2)}
+  .payamt{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--radius-field);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+  .payamt b{font-size:20px;font-weight:700;letter-spacing:-.01em}
+  .rdrop{width:100%;display:flex;align-items:center;gap:12px;min-height:72px;padding:14px 16px;border-radius:var(--radius-field);border:1.5px dashed var(--line-strong);background:var(--surface-2);color:var(--ink);text-align:left}
+  .rdrop:hover{border-color:var(--signal)}
+  .rdrop.on{border-style:solid;border-color:var(--signal);background:var(--signal-tint)}
+  .rdrop > .i:first-child{color:var(--signal-ink);width:26px;height:26px}
+  .rthumb{width:72px;height:72px;object-fit:cover;border-radius:10px;background:var(--surface);flex:0 0 72px}
+  .rfile{padding:10px 12px !important;border-radius:var(--radius-field) !important;background:var(--surface-2) !important}
+  .rfile .fic{background:var(--surface);color:var(--ink-2)}
+  .rfile > .i:last-child{color:var(--ink-3);flex:0 0 auto}
+  .lic.tint-info{background:var(--info-tint);color:var(--info)}
+  .lic.tint-ok{background:var(--success-tint);color:var(--success)}
+  .lic.tint-warn{background:var(--warning-tint);color:var(--warning)}
+  .lic.tint-bad{background:var(--danger-tint);color:var(--danger)}
+  /* the chief's receipt check (pages/doctor/payments.tsx) */
+  .rview{position:relative;display:block;width:100%;min-height:220px;max-height:min(70vh,640px);border:0;padding:0;border-radius:14px;overflow:hidden;background:var(--surface-2);color:var(--ink-2);cursor:zoom-in;font:inherit}
+  .rview img{display:block;width:100%;height:100%;max-height:min(70vh,640px);object-fit:contain;background:#fff}
+  .rview.wait{cursor:progress}
+  .rview .fov.err{pointer-events:auto;cursor:pointer;color:var(--danger)}
+  .rview:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .rthread{padding:0;gap:6px}
+  .rthread .st{align-items:flex-start}
+  .rthread .dayc{align-self:center}
+  .actfoot{display:flex;gap:10px;padding:12px 16px 16px;background:var(--surface);border-top:1px solid var(--line);flex:0 0 auto}
+  .ph .actfoot{padding-bottom:calc(16px + var(--sab))}
+  .actfoot .btn{flex:1}
+  .rbanner{width:100%;text-align:left;align-items:center}
+  .rbanner > .i:last-child{margin-top:0}
+  .tabbar :is(button,a){position:relative}
+  .tabbar .dot{position:absolute;top:9px;left:calc(50% + 7px);width:8px;height:8px;border-radius:50%;background:var(--signal);box-shadow:0 0 0 2px var(--primary-dark)}
+  .dark .tabbar .dot{box-shadow:none}
+  /* video sections in manual payment mode (pages/videos.tsx, pages/videoPay.tsx) */
+  .vd-card,.vd-mini{position:relative}
+  .vd-lock{position:absolute;top:10px;right:10px;z-index:1;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:rgba(8,13,22,.6);color:#fff;backdrop-filter:blur(4px)}
+  .vd-mini .vd-lock{top:8px;right:8px;width:28px;height:28px}
+  .vd-acc{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  .vd-acc.ok{background:var(--success-tint);color:var(--success)}
+  .vd-acc.info{background:var(--info-tint);color:var(--info)}
+  .vd-acc.warn{background:var(--warning-tint);color:var(--warning)}
+  .vd-acc.bad{background:var(--danger-tint);color:var(--danger)}
+  .vd-warn{color:var(--warning);font-weight:600}
+  .vd-bad{color:var(--danger);font-weight:600}
+  .vd-wall{display:flex;flex-direction:column;align-items:center;gap:10px;padding:28px 22px;text-align:center}
+  .vd-wall p{max-width:440px;line-height:1.5}
+  .vd-wall .btn{margin-top:6px}
+  .ph .vd-wall .btn{align-self:stretch}
+  .vd-subs{display:flex;flex-direction:column;gap:10px}
+  .lp .vd-subs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .vd-sthumb{position:relative;flex:0 0 72px;width:72px;aspect-ratio:16/9;overflow:hidden;border-radius:10px}
+  .vd-sthumb .vd-cover{position:absolute;inset:0}
+  .vd-sthumb .vd-cover .i{width:20px;height:20px}
 }

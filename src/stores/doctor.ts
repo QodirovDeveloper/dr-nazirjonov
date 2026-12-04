@@ -1,7 +1,7 @@
 /* The doctor's side: queue, open cases, record drafts (autosaved), patient history and dialogs. */
 import { create } from 'zustand'
-import { api, errorText, onServerEvent } from '../api'
-import type { Doctor, DoctorCase, DoctorQueue, MedicalRecord, RecordDraft, RegistryEntry } from '../api/types'
+import { api, errorCode, errorText, onServerEvent } from '../api'
+import type { Doctor, DoctorCase, DoctorQueue, MedicalRecord, PaymentReview, RecordDraft, RegistryEntry } from '../api/types'
 import { onSignOut, useAuth } from './app'
 
 export type DraftData = Omit<RecordDraft, 'saved_at'>
@@ -19,7 +19,13 @@ interface DoctorState {
   history: Record<string, MedicalRecord[]>
   historyError: Record<string, string | null>
   staff: Doctor[] | null
+  /** The chief, manual payment mode: consultation receipts waiting for a decision (null until read). */
+  reviews: PaymentReview[] | null
+  /** The server is not in manual mode (or this doctor may not check receipts): no "Cheklar" section. */
+  reviewsOff: boolean
+  reviewsError: string | null
   load: () => Promise<void>
+  loadReviews: () => Promise<void>
   open: (id: string | null) => void
   loadCase: (id: string) => Promise<void>
   loadDraft: (id: string) => Promise<void>
@@ -32,7 +38,8 @@ interface DoctorState {
   clear: () => void
 }
 
-const EMPTY = { queue: null, error: null, cases: {}, caseError: {}, openId: null, drafts: {}, history: {}, historyError: {}, staff: null }
+const EMPTY = { queue: null, error: null, cases: {}, caseError: {}, openId: null, drafts: {}, history: {}, historyError: {}, staff: null, reviews: null, reviewsOff: false, reviewsError: null }
+const isChief = () => !!useAuth.getState().doctor?.is_chief
 const timers: Record<string, ReturnType<typeof setTimeout>> = {}
 const inflight: Record<string, Promise<boolean> | undefined> = {}
 const AUTOSAVE_MS = 900
@@ -40,6 +47,7 @@ const AUTOSAVE_MS = 900
 export const useDoctor = create<DoctorState>((set, get) => ({
   ...EMPTY,
   load: async () => {
+    if (isChief() && !get().reviewsOff) void get().loadReviews()
     try {
       const q = await api.doctor.queue()
       set(s => {
@@ -48,6 +56,15 @@ export const useDoctor = create<DoctorState>((set, get) => ({
         return { queue: q, error: null, cases }
       })
     } catch (e) { set({ error: errorText(e) }) }
+  },
+  /* GET /doctor/payment-reviews/: 409 manual_payment_disabled (online mode) or 403 hide the section; other failures keep the last list */
+  loadReviews: async () => {
+    try { set({ reviews: await api.doctor.paymentReviews(), reviewsOff: false, reviewsError: null }) }
+    catch (e) {
+      const code = errorCode(e)
+      if (code === 'manual_payment_disabled' || code === 'forbidden') set({ reviews: null, reviewsOff: true, reviewsError: null })
+      else set({ reviewsError: errorText(e) })
+    }
   },
   open: (id) => { if (get().openId !== id) set({ openId: id }); if (id) void get().loadCase(id) },
   loadCase: async (id) => {
@@ -137,7 +154,10 @@ function scheduleReload() {
 }
 const isDoctor = () => { const a = useAuth.getState(); return a.status === 'in' && a.role === 'doctor' }
 onServerEvent(e => {
-  if (!isDoctor() || e.type === 'notification.new' || e.type === 'payment.status') return
+  if (!isDoctor()) return
+  /* "Yangi toʻlov cheki" comes as a notification: the chief's receipt list is read again */
+  if (e.type === 'notification.new') { if (isChief() && !useDoctor.getState().reviewsOff) void useDoctor.getState().loadReviews(); return }
+  if (e.type === 'payment.status') return
   scheduleReload()
 })
 /* Queue clocks and "patient has not read" minutes come from the server: refresh every 30 s while the tab is visible. */

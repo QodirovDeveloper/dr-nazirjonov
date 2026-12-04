@@ -10,6 +10,7 @@ import { ApiError, del, get, getTokens, http, patch, post, put, transfer } from 
 import { adminSide } from './admin'
 import { videoSide } from './videos'
 import { telegramSide } from './telegram'
+import { manualDoctor, manualPayments } from './manual'
 import { login, logout, register, resetPassword, sessionType } from './auth'
 import type {
   CatalogServiceOut, ConsultationDetailOut, DoctorMeOut, DoctorRecordOut, PageRegistryEntryOut, QueueItemOut, QueueOut, RecordDraftOut, SignedRecordOut, DoctorBrief, DoctorPublicOut, FileBrief, FileOut, HistoryItemOut, MedicalDoctorBrief, MessageListOut,
@@ -56,7 +57,8 @@ function consultationOf(c: ConsultationDetailOut): Consultation {
     doctor, doctors: doctor ? [doctor] : [], referred: !!doctor && !doctor.is_chief,
     scheduled_at: c.scheduled_at, created_at: c.created_at, expires_at: status === 'pending_payment' ? new Date(Date.parse(c.created_at) + DAY).toISOString() : null,
     completed_at: c.completed_at, reg_number: null,
-    payment: c.paid_at ? { id: '', provider: 'payme', status: 'paid', provider_active: false, paid_at: c.paid_at } : null,
+    /* the server does not say how it was paid (Payme, Click or a card receipt) */
+    payment: c.paid_at ? { id: '', provider: null, status: 'paid', provider_active: false, paid_at: c.paid_at } : null,
     last_seq: c.last_seq, patient_read_seq: Math.max(0, c.last_seq - c.unread_count), peer_read_seq: 0, unread_count: c.unread_count,
     record_id: status === 'completed' && c.kind !== 'clinic' ? c.id : null,
   }
@@ -85,7 +87,8 @@ function messageOf(m: MessageOut, cid: string, doctorName: string | undefined): 
 }
 function notificationOf(n: NotificationOut): AppNotification {
   const cid = typeof n.data?.consultation_id === 'string' ? n.data.consultation_id : null
-  return { id: n.id, type: n.type as NotificationType, title: n.title, body: n.body, consultation_id: cid, created_at: n.created_at, read_at: n.read_at }
+  const sid = typeof n.data?.section_id === 'string' ? n.data.section_id : null
+  return { id: n.id, type: n.type as NotificationType, title: n.title, body: n.body, consultation_id: cid, section_id: sid, created_at: n.created_at, read_at: n.read_at }
 }
 const session = (): Session => ({ account_type: getTokens()!.account, access_token: getTokens()!.access })
 
@@ -147,6 +150,8 @@ const patientSide: Omit<MockApi, 'doctor' | 'simulate' | 'admin' | 'videos' | 't
       const p = await get<PaymentOut>(`/payments/${id}/`)
       return { id: p.id, order_no: p.order_no, consultation_id: payMap()[id] ?? '', provider: p.provider, amount_tiyin: p.amount_tiyin, status: p.status === 'paid' ? 'paid' : p.status === 'pending' ? 'pending' : 'cancelled', paid_at: p.paid_at, checkout_url: p.checkout_url ?? '' } satisfies Payment
     },
+    /* manual mode: the clinic card, the receipt and its state (manual.ts) */
+    ...manualPayments,
   },
   messages: {
     /* The list comes back at once; the files in it load separately (lib/files.ts), so one big PDF never holds up new messages. */
@@ -282,6 +287,8 @@ const doctorSide: MockApi['doctor'] = {
     }))
   },
   simulateNewPatient: async () => notReady(),
+  /* the chief's receipt checks (manual.ts) */
+  ...manualDoctor,
 }
 
 const stub = (keys: string[]) => Object.fromEntries(keys.map(k => [k, async () => notReady()]))

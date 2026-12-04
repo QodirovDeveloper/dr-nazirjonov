@@ -55,7 +55,8 @@ export type PaymentProvider = 'payme' | 'click'
 
 export interface PaymentSummary {
   id: string
-  provider: PaymentProvider
+  /** card: a transfer with a receipt (manual mode); null: the server does not say */
+  provider: PaymentProvider | 'card' | null
   status: 'pending' | 'paid' | 'cancelled'
   /** Payme state 1: an active transaction blocks cancelling the order. */
   provider_active: boolean
@@ -137,6 +138,46 @@ export interface Payment {
   checkout_url: string
 }
 
+/* ---------- manual payment: a card transfer and a receipt (docs MANUAL-PAYMENT-FRONTEND.md, v1.0) ---------- */
+/** The server's payment mode: `manual` (card + receipt, Payme/Click hidden) or `online` (the Payme/Click flow). */
+export type PayMode = 'manual' | 'online'
+/** GET /payment-info/: 200 or 409 payment_card_not_configured mean manual (the card is null in the second case); 409 manual_payment_disabled means online. */
+export interface PaymentInfo { mode: PayMode; card_number: string | null; card_holder: string | null; chat_message_limit: number }
+export type ManualStatus = 'pending' | 'approved' | 'rejected' | 'refund_pending' | 'refunded' | 'refund_not_needed'
+export type ManualTarget = 'consultation' | 'video_section'
+/** One receipt (ManualPaymentOut). The receipt file is behind the Bearer token (api.payments.receipt). */
+export interface ManualPayment {
+  id: string
+  target: ManualTarget
+  consultation_id: string | null
+  section_id: string | null
+  amount_tiyin: number
+  status: ManualStatus
+  reject_reason: string | null
+  receipt_mime: string
+  receipt_size: number
+  created_at: string
+  reviewed_at: string | null
+}
+/** GET /consultations/{id}/manual-payment/: the latest receipt, and how many messages the patient may still send before approval
+ *  (null: no limit, paid or in progress; 0 on a closed chat). */
+export interface ConsultationPayState { payment: ManualPayment | null; messages_left: number | null }
+/** Receipts and the chat-before-approval limit: JPEG, PNG, WEBP or PDF up to 10 MB (the server reads the type from the content). */
+export const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+export const RECEIPT_MAX = 10 * 1024 * 1024
+/** GET /doctor/payment-reviews/ (the chief): a consultation receipt waiting for a decision, oldest first. */
+export interface PaymentReview {
+  id: string
+  consultation_id: string
+  patient: { id: string; full_name: string }
+  service: { id: string; title: string }
+  amount_tiyin: number
+  receipt_mime: string
+  created_at: string
+  /** the same file was sent with another payment too (any status): a warning, the chief decides */
+  duplicate: boolean
+}
+
 /** medical_record_versions: a signed version never changes; a correction is a new version with a reason. */
 export interface RecordVersion {
   version: number
@@ -161,6 +202,8 @@ export interface MedicalRecord {
 }
 
 export type NotificationType = 'payment.paid' | 'consultation.accepted' | 'consultation.referred' | 'message.new' | 'record.signed' | 'visit.reminder'
+  | 'manual_payment.submitted' | 'manual_payment.approved' | 'manual_payment.rejected' | 'manual_payment.video_submitted' | 'manual_payment.refund_required'
+  | 'video_subscription.activated' | 'video_subscription.expiring'
 
 /** Push text never carries medical data; the in-app list shows the same neutral text. */
 export interface AppNotification {
@@ -169,6 +212,8 @@ export interface AppNotification {
   title: string
   body: string
   consultation_id: string | null
+  /** video receipts and subscriptions name the section instead */
+  section_id: string | null
   created_at: string
   read_at: string | null
 }
@@ -304,6 +349,22 @@ export interface ReportSummary {
   new_patients: number; active_doctors: number; unanswered_messages: number
 }
 export interface ResetCode { code: string; expires_at: string; account_type: 'patient' | 'doctor' | 'admin'; account_id: string }
+/** GET/PUT /admin/payment-settings/: the clinic card (16 digits, Luhn), its holder (3–100) and the chat limit before approval (0–50). */
+export interface PaymentSettings { card_number: string | null; card_holder: string | null; chat_message_limit: number; updated_at: string | null; updated_by: string | null }
+export interface PaymentSettingsInput { card_number: string; card_holder: string; chat_message_limit: number }
+/** GET /admin/manual-payments/: newest first. */
+export interface AdminManualPayment extends ManualPayment {
+  patient: { id: string; full_name: string; phone: string }
+  reviewed_by_type: string | null
+  reviewed_by: string | null
+  updated_at: string
+  duplicate: boolean
+}
+export interface ManualFilter { status?: ManualStatus; target?: ManualTarget; limit?: number; offset?: number }
+export interface Totals { count: number; amount_tiyin: number }
+export interface TargetTotals { consultation: Totals; video_section: Totals; total: Totals }
+/** GET /admin/manual-payments/summary/: by the day the receipt was sent (Tashkent), each receipt counted by its current status. */
+export interface ManualSummary { date_from: string | null; date_to: string | null; approved: TargetTotals; refunded: TargetTotals; refund_pending: TargetTotals }
 
 /* ---------- Telegram Mini App (openapi.json: "Telegram") ---------- */
 /** Which bot: patients use @drnazirjonovbot, doctors @drnazirjonov_bot. The admin never signs in through Telegram. */
@@ -326,11 +387,17 @@ export interface VideoSection {
   title: string
   description: string | null
   image: string | null
-  /** Monthly price in tiyin. Shown only: there is no subscription yet, every signed-in user watches. */
+  /** Monthly price in tiyin. In manual payment mode a patient watches with a paid month (access); a free section is open to all. */
   price_tiyin: number
   /** Ready and published videos (the admin list counts every video). */
   video_count: number
+  /** Manual mode only (the patient's own): without it, or in online mode, every signed-in user watches. */
+  access?: VideoAccess | null
 }
+/** active: the month is paid (or the section is free). payment_status: the latest receipt for this section. */
+export interface VideoAccess { active: boolean; active_until: string | null; payment_status: ManualStatus | null }
+/** GET /me/video-subscriptions/ */
+export interface VideoSubscription { section: { id: string; title: string; image: string | null }; active_until: string; is_active: boolean }
 /** One lesson in GET /video-sections/{id}/: only ready and published ones, by sort_order. */
 export interface VideoItem { id: string; title: string; description: string | null; thumbnail: string | null; duration_seconds: number | null }
 export interface VideoSectionDetail extends VideoSection { videos: VideoItem[] }

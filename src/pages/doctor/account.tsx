@@ -19,6 +19,9 @@ import { TG } from '../../lib/telegram'
 
 const NOTIF_ICON: Record<AppNotification['type'], IconName> = {
   'payment.paid': 'queue', 'message.new': 'chat', 'consultation.referred': 'refer', 'visit.reminder': 'cal', 'consultation.accepted': 'check', 'record.signed': 'doc',
+  /* manual payment: a new receipt for the chief to check (the others go to patients or the admin) */
+  'manual_payment.submitted': 'card', 'manual_payment.approved': 'check', 'manual_payment.rejected': 'alert', 'manual_payment.video_submitted': 'card',
+  'manual_payment.refund_required': 'refresh', 'video_subscription.activated': 'video', 'video_subscription.expiring': 'clock',
 }
 
 export function DoctorNotifications() {
@@ -45,10 +48,10 @@ export function DoctorNotifications() {
       {items.map(n => {
         const c = findCase({ queue, cases }, n.consultation_id)
         const sub = n.type === 'message.new' && c ? c.patient.full_name : n.body
-        const go = n.type === 'visit.reminder' ? '/doctor/schedule' : n.consultation_id ? `/doctor/c/${n.consultation_id}` : '/doctor'
+        const go = n.type === 'visit.reminder' ? '/doctor/schedule' : n.type === 'manual_payment.submitted' ? '/doctor/payments' : n.consultation_id ? `/doctor/c/${n.consultation_id}` : '/doctor'
         return (
           <button key={n.id} type="button" className={`li nrow${n.read_at ? '' : ' un'}`} onClick={() => open(n, go)}>
-            <span className="lic"><Icon name={NOTIF_ICON[n.type]} /></span>
+            <span className="lic"><Icon name={NOTIF_ICON[n.type] ?? 'bell'} /></span>
             <span className="gr st g4"><b>{n.title}</b><span className="sm mu">{sub}</span></span>
             <span className="st g6" style={{ alignItems: 'flex-end' }}><span className="xs mu2 tn">{stamp(n.created_at)}</span>{!n.read_at && <i className="udot" aria-label="Oʻqilmagan" />}</span>
           </button>

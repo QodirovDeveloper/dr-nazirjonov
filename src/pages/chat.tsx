@@ -9,9 +9,11 @@ import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { bytes, date, dayLabel, duration, initials, shortDate, som, time } from '../lib/format'
 import { POP_SPRING } from '../lib/motion'
+import { payPath } from '../lib/pay'
 import { useStickToBottom } from '../lib/stickBottom'
 import { cap, chipOf, journey, stageOf } from '../lib/status'
 import { isOnline, toast, useData, visitOf, type Pending } from '../stores/app'
+import { usePay, usePayMode, usePayState } from '../stores/pay'
 import { Icon } from '../ui/Icon'
 import { Avatar, Button, Chip, Empty, ErrorBlock, IconButton, JourneyV, LiveWave, Note, Skeleton, Wave } from '../ui/kit'
 import { Overlay } from '../ui/Overlay'
@@ -294,8 +296,9 @@ export function useOnline() {
 }
 
 const TIP_KEY = 'drn-tip-amend'
-/** amend: the patient's composer — shows once that sent messages can be changed for 1 minute. */
-export function Composer({ cid, amend = false }: { cid: string; amend?: boolean }) {
+/** amend: the patient's composer — shows once that sent messages can be changed for 1 minute.
+ *  limit: manual payment mode, before the receipt is approved — how many messages the patient may still send (shown above). */
+export function Composer({ cid, amend = false, limit = null }: { cid: string; amend?: boolean; limit?: number | null }) {
   const send = useData(s => s.send)
   const online = useOnline()
   const field = useRef<HTMLTextAreaElement>(null)
@@ -467,11 +470,12 @@ export function Composer({ cid, amend = false }: { cid: string; amend?: boolean 
           <button type="button" className="tipx" aria-label="Tahrirlashni bekor qilish" onClick={() => stopEdit()}><Icon name="x" size="s" /></button>
         </div>
       )}
-      {!editing && online && tip && (
+      {!editing && online && limit != null && <div className="vhint"><Icon name="chat" size="xs" /><span className="gr">Toʻlov tasdiqlanguncha yana <b className="tn">{limit}</b> ta xabar yuborishingiz mumkin.</span></div>}
+      {!editing && online && limit == null && tip && (
         <div className="vhint tip"><Icon name="pen" size="xs" /><span className="gr">Yuborgan xabaringizni <b>1 daqiqa</b> ichida tahrirlash yoki oʻchirish mumkin — xabar ustiga bosing.</span>
           <button type="button" className="tipx" aria-label="Yopish" onClick={hideTip}><Icon name="x" size="xs" /></button></div>
       )}
-      {!editing && online && !tip && !text && <div className="vhint"><Icon name="mic" size="xs" /> Gapirish qulayroqmi? Mikrofonni bosing.</div>}
+      {!editing && online && limit == null && !tip && !text && <div className="vhint"><Icon name="mic" size="xs" /> Gapirish qulayroqmi? Mikrofonni bosing.</div>}
       <form className={`comp${hasText ? ' typing' : ''}${editing ? ' editing' : ''}`} onSubmit={e => { e.preventDefault(); submit() }}>
         {!editing && <IconButton icon="clip" label="Fayl biriktirish" onClick={() => setAttach(true)} />}
         <label className="in">
@@ -504,11 +508,18 @@ export function Chat() {
   const peerRead = useData(s => s.peerRead[id] ?? 0)
   const scroller = useRef<HTMLDivElement>(null)
   const c = list?.find(x => x.id === id) ?? null
-  const open = !!c && ['paid', 'in_progress', 'completed'].includes(c.status)
+  /* manual payment mode: before the receipt is approved the patient may already write a few messages (the chief reads them) */
+  const mode = usePayMode()
+  const pay = usePayState(c, mode)
+  const preApproval = c?.status === 'pending_payment' && mode === 'manual'
+  const open = !!c && (['paid', 'in_progress', 'completed'].includes(c.status) || preApproval)
   useEffect(() => { if (open) loadMessages(id) }, [id, open, loadMessages])
+  /* each message sent before approval counts: read the number left again when the patient's own messages change */
+  const mineCount = msgs?.filter(m => m.sender_type === 'patient').length ?? 0
+  useEffect(() => { if (preApproval) void usePay.getState().loadState(id) }, [preApproval, id, mineCount])
   const last = msgs?.length ? msgs[msgs.length - 1].seq : 0
   useEffect(() => {
-    if (c && last > c.patient_read_seq && document.visibilityState === 'visible') api.consultations.markRead(id, last).then(() => useData.getState().loadConsultations())
+    if (c && last > c.patient_read_seq && document.visibilityState === 'visible') api.consultations.markRead(id, last).then(() => useData.getState().loadConsultations(), () => undefined)
   }, [id, last, c])
   /* Changes whenever the bottom of the thread changes: a message sent, delivered, edited or deleted. */
   const lastMsg = msgs?.length ? msgs[msgs.length - 1] : null
@@ -517,7 +528,7 @@ export function Chat() {
   useStickToBottom(scroller, dc !== 'ph', endKey)
 
   const visit = visitOf(list, c)
-  const nodes = useMemo(() => journey(c, visit, c?.unread_count ?? 0), [c, visit])
+  const nodes = useMemo(() => journey(c, visit, c?.unread_count ?? 0, { mode, state: pay }), [c, visit, mode, pay])
   if (error && !list) return <Shell back="/" title="Suhbat"><ErrorBlock text={error} onRetry={reload} /></Shell>
   if (!c) return <Shell back="/" title="Suhbat" noTab>{list ? <Empty icon="chat" title="Suhbat topilmadi" text="Bu konsultatsiya sizning roʻyxatingizda yoʻq." action={<Button onClick={() => nav('/consultations')}>Konsultatsiyalarim</Button>} /> : <div className="padx"><Skeleton /></div>}</Shell>
 
@@ -526,13 +537,22 @@ export function Chat() {
   const spec = c.doctors.find(x => !x.is_chief)
   const sub = stage === 'ref' && spec ? `${specialtyOf(spec.specialty).label} · Dr Nazirjonov ham suhbatda` : d ? `${d.is_chief ? 'Bosh shifokor · ' : ''}${specLabel(d.specialty)}` : 'Bosh shifokor navbati'
   const name = d?.full_name ?? 'Bosh shifokor'
-  const blocked = c.status === 'pending_payment' ? <Empty icon="lock" title="Suhbat toʻlovdan keyin ochiladi" text="Toʻlov tasdiqlangach, bosh shifokorga yozishingiz mumkin." action={<Button onClick={() => nav(`/new?step=2&order=${c.id}`)}>{som(c.price_tiyin)} toʻlash</Button>} />
+  const blocked = c.status === 'pending_payment' && !mode ? <div className="padx"><Skeleton rows={3} /></div>
+    : c.status === 'pending_payment' && !preApproval ? <Empty icon="lock" title="Suhbat toʻlovdan keyin ochiladi" text="Toʻlov tasdiqlangach, bosh shifokorga yozishingiz mumkin." action={<Button onClick={() => nav(payPath(c.id))}>{som(c.price_tiyin)} toʻlash</Button>} />
     : c.status === 'expired' ? <Empty icon="clock" title="Buyurtma muddati oʻtdi" text="24 soat ichida toʻlanmadi, suhbat ochilmadi." action={<Button onClick={() => nav('/new')}>Yangi konsultatsiya</Button>} />
     : c.status === 'cancelled' ? <Empty icon="x" title="Konsultatsiya bekor qilindi" text={c.cancel_reason === 'refund' ? 'Toʻlangan summa qaytariladi.' : 'Toʻlanmagan buyurtma yopildi.'} />
     : null
 
-  /* The patient may change their own messages while the chat is open (paid or in progress). */
-  const chatOpen = c.status === 'paid' || c.status === 'in_progress'
+  /* The patient may change their own messages while the chat is open (paid or in progress, or before approval in manual mode). */
+  const chatOpen = c.status === 'paid' || c.status === 'in_progress' || preApproval
+  /* before approval: what the receipt says, and how many messages are left (the ones being sent count already) */
+  const receipt = preApproval ? pay?.payment ?? null : null
+  const sending = outbox.filter(p => p.state === 'sending').length
+  const limit = preApproval && pay && pay.messages_left != null ? Math.max(0, pay.messages_left - sending) : null
+  const payNote = preApproval && (
+    receipt?.status === 'pending' ? <Note tone="info" icon="clock">Chek tekshirilmoqda. Tasdiqlangach shifokor javob beradi.</Note>
+      : <div className="note warn"><Icon name={receipt?.status === 'rejected' ? 'alert' : 'card'} size="s" /><span className="gr">{receipt?.status === 'rejected' ? 'Chek tasdiqlanmadi: yangi chek yuboring.' : 'Suhbat toʻlov tasdiqlangach toʻliq ochiladi.'}</span><Button kind="sec" size="xs" onClick={() => nav(payPath(c.id))}>{receipt?.status === 'rejected' ? 'Chek yuborish' : 'Toʻlash'}</Button></div>
+  )
   let thread = null
   if (!blocked) {
     if (msgErr && !msgs) thread = <ErrorBlock text={msgErr} onRetry={() => loadMessages(id)} />
@@ -557,6 +577,7 @@ export function Chat() {
       thread = (
         <div className="thread" aria-live="polite">
           {stage === 'queue' && <Note tone="info" icon="clock" className="" >Bosh shifokor hali qabul qilmadi. Tahlil va rasmlarni hozir yuborishingiz mumkin.</Note>}
+          {payNote}
           {items}
         </div>
       )
@@ -564,8 +585,10 @@ export function Chat() {
   }
   const foot = blocked ? null : c.status === 'completed'
     ? <div className="rofoot"><Icon name="check" size="s" /><span>Konsultatsiya yakunlandi, suhbat faqat oʻqish uchun. Keyingi savollar — klinikadagi qayta koʻrikda.</span></div>
-    : <Composer cid={c.id} amend />
-  const stepText = ({ queue: '3/5 · Navbatda', chat: '3/5 · Shifokor bilan suhbat', ref: `4/5 · ${spec ? cap(spec.specialty) : 'Mutaxassis'} bilan suhbat`, done: '5/5 · Xulosa tayyor', clinic: '5/5 · Xulosa tayyor' } as Record<string, string>)[stage] ?? ''
+    : preApproval && !pay ? null
+    : limit === 0 ? <div className="rofoot"><Icon name="lock" size="s" /><span className="gr">Toʻlov tasdiqlangach yozishingiz mumkin.</span>{receipt?.status !== 'pending' && <Button kind="sec" size="xs" onClick={() => nav(payPath(c.id))}>Toʻlash</Button>}</div>
+    : <Composer cid={c.id} amend limit={limit} />
+  const stepText = ({ pay: receipt?.status === 'pending' ? '2/5 · Chek tekshirilmoqda' : '2/5 · Toʻlov kutilmoqda', queue: '3/5 · Navbatda', chat: '3/5 · Shifokor bilan suhbat', ref: `4/5 · ${spec ? cap(spec.specialty) : 'Mutaxassis'} bilan suhbat`, done: '5/5 · Xulosa tayyor', clinic: '5/5 · Xulosa tayyor' } as Record<string, string>)[stage] ?? ''
   const infoDialog = info && (
     <Overlay title="Konsultatsiya" onClose={() => setInfo(false)}>
       <div className="rw g12"><Avatar ini={d ? initials(d.full_name) : 'DN'} src={d?.image} size="lg" /><div><b className="h3">{name}</b><div className="sm mu">{d && specLabel(d.specialty)}</div></div></div>

@@ -4,9 +4,9 @@ Bitta veb-ilova, uchta alohida qism. Har birining oʻz kirish sahifasi va menyus
 
 | Qism | Manzil | Nima qiladi |
 | --- | --- | --- |
-| Bemor | `/login`, `/` | Roʻyxatdan oʻtish, shifokorlar, yangi konsultatsiya va toʻlov, suhbat (matn, ovoz, rasm, kamera, PDF), xulosalar, klinikadagi qayta koʻrik, video darslar (`/videos`), profil |
-| Shifokor | `/staff/login`, `/doctor` | Navbat (bosh shifokor) yoki yoʻnaltirilganlar (mutaxassis), suhbat, xulosa yozish va imzolash, yoʻnaltirish, klinika jadvali, reyestr |
-| Admin | `/admin/login`, `/admin` | Hisobot (daromad, konsultatsiyalar), shifokorlar (qoʻshish, tahrirlash, oʻchirish, bosh shifokor), bemorlar (raqam, yopish), toʻlovlar (qaytarish), xizmatlar (narx, IKPU, qadoq kodi), parolni tiklash kodi, video darslar (`/admin/videos`: boʻlim, video, fayl yuklash) |
+| Bemor | `/login`, `/` | Roʻyxatdan oʻtish, shifokorlar, yangi konsultatsiya va toʻlov (karta oʻtkazmasi va chek), suhbat (matn, ovoz, rasm, kamera, PDF), xulosalar, klinikadagi qayta koʻrik, video darslar (`/videos`, pullik boʻlim 1 oyga), profil |
+| Shifokor | `/staff/login`, `/doctor` | Navbat (bosh shifokor) yoki yoʻnaltirilganlar (mutaxassis), toʻlov cheklari (bosh shifokor, `/doctor/payments`), suhbat, xulosa yozish va imzolash, yoʻnaltirish, klinika jadvali, reyestr |
+| Admin | `/admin/login`, `/admin` | Hisobot (daromad, konsultatsiyalar), shifokorlar (qoʻshish, tahrirlash, oʻchirish, bosh shifokor), bemorlar (raqam, yopish), toʻlovlar (klinika kartasi, cheklar, video cheklarini tasdiqlash, pulni qaytarish; Payme/Click), xizmatlar (narx, IKPU, qadoq kodi), parolni tiklash kodi, video darslar (`/admin/videos`: boʻlim, video, fayl yuklash) |
 
 Admin panelida tibbiy maʼlumot (shikoyat, tashxis, xabarlar) koʻrinmaydi.
 
@@ -40,7 +40,7 @@ Namuna maʼlumot: 6 shifokor, 12 bemor, oxirgi 4 haftadagi konsultatsiyalar, to�
 ### Demo uchun
 
 1. Brauzerda uchta tab oching: `/login`, `/staff/login`, `/admin/login`. Har bir tab oʻz sessiyasini saqlaydi.
-2. Bemor toʻlaydi → bosh shifokor navbatida paydo boʻladi → qabul qiladi, yozishadi, xulosani imzolaydi → bemor xulosani oladi → admin hisobotida daromad oshadi.
+2. Bemor buyurtma beradi, kartaga oʻtkazib chek yuboradi → bosh shifokor «Cheklar»da tasdiqlaydi → bemor navbatda paydo boʻladi → qabul qiladi, yozishadi, xulosani imzolaydi → bemor xulosani oladi → admin hisobotida daromad oshadi.
 3. Kamera va mikrofon `localhost` da ishlaydi; boshqa manzilda HTTPS kerak.
 
 ## Android va iOS ilova (Capacitor)
@@ -55,12 +55,24 @@ npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.a
 - Kerak: Android SDK va **JDK 21**. Java 25 bilan Gradle 8.14 ishlamaydi. Bu kompyuterda JDK 21: `C:\Users\Intel\.jdks\jdk-21.0.13+9`. PowerShell'da: `$env:JAVA_HOME="$env:USERPROFILE\.jdks\jdk-21.0.13+9"; npm run apk`.
 - Ikonka va ochilish ekrani: logotip fayllari `assets/app-icon/` da (1024 px asosiy, Android uchun 48–192 px, Play Market uchun 512 px). Ularni almashtirib, `python scripts/make_app_icons.py` ni ishga tushiring.
 - Ilova **real serverga** ulangan (`https://api.drnazirjonov.memortech.uz`, `.env.mobile`). Web-saytdagi hisoblar ilovada ham ishlaydi. Serversiz demo APK kerak boʻlsa, `.env.mobile` da `VITE_API_MODE=mock` qiling.
-- Real rejimda toʻlov IKPU kiritilmaguncha ishlamaydi. Payme/Click'dan ilovaga qaytish hali yoʻq. Kirish tokeni hozircha ilovaning oddiy xotirasida (Keystore'ga oʻtkazish kerak).
+- Server onlayn (Payme/Click) rejimida boʻlsa, toʻlov IKPU kiritilmaguncha ishlamaydi va Payme/Click'dan ilovaga qaytish hali yoʻq. Karta va chek rejimida bu kerak emas. Kirish tokeni hozircha ilovaning oddiy xotirasida (Keystore'ga oʻtkazish kerak).
 - iOS uchun Mac (yoki bulutli build) kerak.
+
+## Toʻlov: karta va chek
+
+Server `PAYMENT_MODE=manual` da bemor klinika kartasiga istalgan toʻlov ilovasida pul oʻtkazadi va chekni (skrinshot yoki PDF, 10 MB gacha) yuboradi. Payme/Click tugmalari koʻrinmaydi. Qoʻllanma: backend repo'dagi `docs/MANUAL-PAYMENT-FRONTEND.md` (v1.0).
+
+- **Rejim:** `GET /payment-info/` — 200 yoki 409 `payment_card_not_configured` → karta va chek; 409 `manual_payment_disabled` → eski Payme/Click oqimi (u ham ishlaydi). `src/stores/pay.ts`.
+- **Bemor:** buyurtma → `/consultations/:id/pay` (karta, summa, nusxa olish, chek, holati). Chek tekshirilguncha buyurtma yopilmaydi; rad etilsa sabab koʻrinadi va 24 soat ichida yangi chek yuboriladi. Tasdiqgacha suhbatda admin belgilagan sondagi xabar yozish mumkin, keyin kiritish yopiladi.
+- **Bosh shifokor:** `/doctor/payments` — kutilayotgan cheklar (eng eskisi birinchi, «takroriy» belgisi), chek rasmi, bemor xabarlari, tasdiqlash yoki sabab bilan rad etish.
+- **Video:** pullik boʻlim chek admin tomonidan tasdiqlangach 1 oyga ochiladi (`/videos/:sid/pay`); muddat tugasa pleyer toʻxtaydi va toʻlov ekraniga yoʻl koʻrsatadi. «Obunalarim» roʻyxati yashirilgan boʻlimga ham olib boradi.
+- **Admin:** «Toʻlovlar» → «Cheklar»: klinika kartasi va tasdiqgacha xabar limiti, barcha cheklar (holat va tur boʻyicha), video chekini tasdiqlash yoki rad etish, pulni qaytarish («Pul qaytarildi» / «Pul kelmagan»). Panelda cheklar boʻyicha tushum va kutayotgan ishlar.
+- **Chek fayli** Authorization bilan olinadi va faqat xotirada turadi (object URL), diskka yozilmaydi. Istisno: ilovada PDF chek telefon PDF-koʻrgichida ochilganda vaqtincha ilova keshiga yoziladi.
+- **Mock:** odatda karta va chek rejimi; localStorage `drn-mock-pay-mode=online` — Payme/Click rejimi.
 
 ## Video darslar
 
-- **Bemor** (sayt va ilova): Asosiy sahifadagi «Video darslar» → boʻlim → dars → pleyer. Tizimga kirgan har bir faol foydalanuvchi nashr qilingan darsni koʻradi (obuna hozircha yoʻq, oylik narx faqat koʻrsatiladi).
+- **Bemor** (sayt va ilova): Asosiy sahifadagi «Video darslar» → boʻlim → dars → pleyer. Karta va chek rejimida pullik boʻlim oylik obuna bilan ochiladi (yuqoridagi «Toʻlov» boʻlimi), bepul boʻlim hammaga ochiq; Payme/Click rejimida har bir bemor koʻradi. Shifokorlarga video boʻlimi koʻrsatilmaydi.
 - **Pleyer** (`src/ui/VideoPlayer.tsx`, `src/lib/player.ts`): `POST /videos/{id}/playback/` → `master_url` → hls.js (stream soʻrovlarida Authorization yoʻq). 401/403 kelsa playback qayta chaqiriladi va oʻsha soniyadan davom etadi; `409 too_many_streams` — «Boshqa qurilmada tomosha qilinmoqda». Sifat avtomatik, menyu `renditions` dan; tezlik 0,5x–2x; watermark yarim shaffof, har 20–40 soniyada joyi oʻzgaradi. Ilovada toʻliq ekran: tizim panellari yashiriladi, ekran landshaftga buriladi; telefon yonboshlansa oʻzi toʻliq ekranga oʻtadi.
 - **Admin** (`src/pages/adminVideos.tsx`): boʻlim (rasm, narx, tartib, yashirish), video (nom, tavsif, thumbnail, nashr, boshqa boʻlimga koʻchirish, oʻchirish). Thumbnail: «Kadr tanlash» — pleyer va vaqt chizigʻi bilan videoning istalgan kadri, «Thumbnail sifatida saqlash»; tanlanmasa, 3-soniyadagi kadr (3 soniyadan qisqa videoda oʻrtasi) avtomatik qoʻyiladi, admin tanlagani almashtirilmaydi. Fayl tus bilan yuklanadi (`src/lib/videoUpload.ts`): 20 MB boʻlaklar, har soʻrovda yangi token, internet uzilsa qolgan joyidan davom etadi, 5 GB gacha. Holat har 4 soniyada `GET /admin/videos/{id}/` bilan yangilanadi; tayyor videoni «Koʻrish» bilan tekshirish mumkin.
 - **Mock**: kichik shifrlangan HLS namunasi `public/mock-hls/` da (`python scripts/make_mock_hls.py <ffmpeg>`), mock uni video uzunligigacha takrorlaydi; token, ikki qurilma qoidasi va tus ham serverdagidek.
@@ -87,7 +99,7 @@ npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.a
 
 ## Real serverda hali yoʻq yoki kutilayotgan narsalar
 
-- **Toʻlov:** xizmatga IKPU kodi va qadoq kodi qoʻyilmaguncha server `fiscal_data_missing` qaytaradi. Admin → Xizmatlar sahifasida kiritiladi.
+- **Toʻlov (Payme/Click rejimi):** xizmatga IKPU kodi va qadoq kodi qoʻyilmaguncha server `fiscal_data_missing` qaytaradi. Admin → Xizmatlar sahifasida kiritiladi. Karta va chek rejimida bu kerak emas.
 - Server qaytarmaydigan maydonlar (neytral qiymat bilan toʻldiriladi): konsultatsiyadagi reyestr raqami, shifokorlar oʻqigan belgisi, xabar yuboruvchi ismi, ovoz davomiyligi.
 - WebSocket, FCM push (`PUT /me/devices/`), reyestrni Excel’ga eksport (`/registry/export/`), admin panelida audit jurnali va admin hisoblari.
 
@@ -103,10 +115,10 @@ React 19, TypeScript (strict), Vite, Tailwind CSS 4, Zustand, React Router. Shri
 | `src/styles/ui.css` | Komponent uslublari, faqat tokenlar bilan |
 | `src/ui/` | Button, Field, Chip, Overlay (modal / pastki varaq), Toast, ikonlar |
 | `src/layout/Shell.tsx` | Rolga qarab menyu: telefonda pastki menyu, planshet va noutbukda chap rail |
-| `src/pages/` | Bemor ekranlari; `doctor/` — shifokor paneli; `admin.tsx` — admin paneli |
+| `src/pages/` | Bemor ekranlari; `doctor/` — shifokor paneli; `admin.tsx` — admin paneli. Karta va chek: `pay.tsx` (bemor), `videoPay.tsx`, `doctor/payments.tsx`, `adminPay.tsx` |
 | `src/api/types.ts` | Ilova ichidagi maʼlumot shakllari |
 | `src/api/mock/server.ts` | Soxta backend |
-| `src/api/http/` | Real backend klienti; `schema.ts` openapi.json’dan yaratilgan |
-| `src/stores/` | Sessiya va rollar (`app.ts`), shifokor navbati (`doctor.ts`) |
+| `src/api/http/` | Real backend klienti; `schema.ts` openapi.json’dan yaratilgan (karta va chek qismi undan keyin chiqdi: `manual.ts`) |
+| `src/stores/` | Sessiya va rollar (`app.ts`), shifokor navbati (`doctor.ts`), toʻlov rejimi va cheklar holati (`pay.ts`) |
 
 Ekran turi `useDevice()` dan keladi: `ph` < 768 ≤ `tb` < 1024 ≤ `lp`.

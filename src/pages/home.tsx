@@ -4,23 +4,26 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api'
-import type { Consultation, Doctor } from '../api/types'
+import type { Consultation, ConsultationPayState, Doctor } from '../api/types'
 import { Shell } from '../layout/Shell'
 import { useDevice } from '../lib/device'
 import { firstName, initials, isTomorrow, longDate, som, time, weekday } from '../lib/format'
+import { payPath } from '../lib/pay'
 import { specialtyOf } from '../lib/specialty'
 import { headline, journey, stageOf, type Stage } from '../lib/status'
 import { currentConsultation, useAuth, useData, visitOf } from '../stores/app'
+import { usePayMode, usePayState } from '../stores/pay'
 import { Icon } from '../ui/Icon'
 import { Button, Count, DateTile, ErrorBlock, Face, JourneyV, Skeleton } from '../ui/kit'
 import { CancelDialog, useConsultations, useOnlineService } from './common'
 import { HomeLessons } from './videos'
 
 interface Cta { label: ReactNode; to: string }
-function actions(c: Consultation, stage: Stage, visit: Consultation | null): { cta: Cta; sec?: Cta | 'cancel' } {
+function actions(c: Consultation, stage: Stage, visit: Consultation | null, pay: ConsultationPayState | null): { cta: Cta; sec?: Cta | 'cancel' } {
   const chat = `/consultations/${c.id}/chat`, rec = c.record_id ? `/records/${c.record_id}` : `/consultations/${c.id}`
   switch (stage) {
-    case 'pay': return { cta: { label: `${som(c.price_tiyin)} toʻlash`, to: `/new?step=2&order=${c.id}` }, sec: 'cancel' }
+    /* the payment screen: the card and the receipt in manual mode, the Payme/Click step otherwise */
+    case 'pay': return { cta: { label: pay?.payment?.status === 'pending' ? 'Chek holati' : pay?.payment?.status === 'rejected' ? 'Yangi chek yuborish' : `${som(c.price_tiyin)} toʻlash`, to: payPath(c.id) }, sec: 'cancel' }
     case 'queue': return { cta: { label: 'Suhbatni ochish', to: chat } }
     case 'chat': case 'ref': return { cta: { label: <>Suhbatga oʻtish <Count n={c.unread_count} /></>, to: chat } }
     case 'done': return { cta: { label: 'Xulosani ochish', to: rec } }
@@ -47,6 +50,10 @@ export function Home() {
   const { list, error, reload } = useConsultations()
   const unread = useData(s => s.unread)
   const [cancel, setCancel] = useState<Consultation | null>(null)
+  const mode = usePayMode()
+  const cur = list ? currentConsultation(list) : null
+  const pay = usePayState(cur, mode)
+  const pv = { mode, state: pay }
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick(x => x + 1), 30_000); return () => clearInterval(t) }, [])
 
@@ -80,7 +87,7 @@ export function Home() {
   /* the current consultation (or a short start card) */
   let now
   if (open && c && stage) {
-    const h = headline(c, visit), act = actions(c, stage, visit)
+    const h = headline(c, visit, pv), act = actions(c, stage, visit, pay)
     now = (
       <section className="hero st g12">
         <span className="kick"><Icon name="pulse" size="xs" /> HOZIRGI KONSULTATSIYA</span>
@@ -152,7 +159,7 @@ export function Home() {
       <Icon name="chev" size="s" />
     </button>
   )
-  const path = open && c && <section className="card st g10"><span className="lbl">Yoʻl</span><JourneyV nodes={journey(c, visit, c.unread_count)} /></section>
+  const path = open && c && <section className="card st g10"><span className="lbl">Yoʻl</span><JourneyV nodes={journey(c, visit, c.unread_count, pv)} /></section>
   const dialog = cancel && <CancelDialog c={cancel} onClose={() => setCancel(null)} />
 
   if (!lp) {

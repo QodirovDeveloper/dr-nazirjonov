@@ -5,11 +5,15 @@ import type { MockApi, TusTarget } from '../mock/server'
 import type { AdminVideo, AdminVideoSection, Playback, Rendition, VideoItem, VideoPatch, VideoSection, VideoSectionInput, VideoStatus } from '../types'
 import { API_BASE, assetUrl } from '../config'
 import { del, freshAccess, get, http, patch, post, renewAccess } from './client'
+import { accessOf, manualVideos, type SectionAccessOut } from './manual'
 import type { AdminVideoSectionOut, PageAdminVideoSectionOut, PlaybackOut, RenditionOut, VideoAdminOut, VideoItemOut, VideoSectionDetailOut, VideoSectionOut } from './schema'
 
 const STATUSES: VideoStatus[] = ['awaiting_upload', 'uploading', 'queued', 'processing', 'ready', 'failed']
 const renditionOf = (r: RenditionOut): Rendition => ({ name: r.name, width: r.width ?? null, height: r.height ?? null, bandwidth: r.bandwidth ?? null })
-const sectionOf = (s: VideoSectionOut): VideoSection => ({ id: s.id, title: s.title, description: s.description, image: assetUrl(s.image), price_tiyin: s.price_tiyin, video_count: s.video_count })
+/* `access` comes in manual payment mode only (schema.ts predates it); without it every signed-in patient watches. */
+const sectionOf = (s: VideoSectionOut & { access?: SectionAccessOut | null }): VideoSection => ({
+  id: s.id, title: s.title, description: s.description, image: assetUrl(s.image), price_tiyin: s.price_tiyin, video_count: s.video_count, access: accessOf(s.access),
+})
 const itemOf = (v: VideoItemOut): VideoItem => ({ id: v.id, title: v.title, description: v.description, thumbnail: assetUrl(v.thumbnail), duration_seconds: v.duration_seconds })
 const adminSectionOf = (s: AdminVideoSectionOut): AdminVideoSection => ({ ...s, image: assetUrl(s.image) })
 const videoOf = (v: VideoAdminOut): AdminVideo => ({
@@ -37,6 +41,8 @@ export const videoSide: MockApi['videos'] = {
   },
   /* hls.js's own loader talks to /stream/… directly */
   streamLoader: () => null,
+  /* manual mode: a receipt for one month, and the patient's paid months (manual.ts) */
+  ...manualVideos,
 }
 
 export const adminVideos: MockApi['admin']['videos'] = {
