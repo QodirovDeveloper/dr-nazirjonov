@@ -248,7 +248,8 @@ function Card({ x, now, onOpen }: { x: Item; now: number; onOpen: (id: string) =
       <p className="sm mu ell">{k === 'a' ? lastLine(c) : c.complaint}</p>
       <div className="rw bt">
         {k === 'q' ? <><span className={`bst${w >= WAIT_HOT ? ' s' : ''}`}><Icon name="clock" size="xs" />{minutes(w)} navbatda</span><AcceptButton id={c.id} size="xs" /></>
-          : unseen >= UNSEEN_HOT ? <span className="bst s"><Icon name="phone" size="xs" />{minutes(unseen)} oʻqimadi · {fmtPhone(c.patient.phone)}</span>
+          /* two pieces that wrap whole: the icon stays with its words, the number goes to the next line when it does not fit */
+          : unseen >= UNSEEN_HOT ? <span className="bst s"><span className="rw g6"><Icon name="phone" size="xs" />{minutes(unseen)} oʻqimadi ·</span><span className="tn">{fmtPhone(c.patient.phone)}</span></span>
           : <span className="bst">{c.unread ? `${c.unread} ta yangi` : lastStamp(c)}</span>}
       </div>
     </m.div>

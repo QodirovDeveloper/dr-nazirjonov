@@ -29,10 +29,11 @@ export function dayLabel(iso: string) {
 }
 export function stamp(iso: string) { return isToday(iso) ? time(iso) : shortDate(iso) }
 
-/** +998 90 000 45 67 */
+/** +998 90 000 45 67, joined by no-break spaces: a narrow phone or a large font moves the whole number to the next
+ *  line instead of leaving «+998» at the end of one line and the digits on the next. Display only (copy uses the raw phone). */
 export function phone(p: string) {
   const d = p.replace(/\D/g, '').replace(/^998/, '')
-  return `+998 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 7)} ${d.slice(7, 9)}`.trim()
+  return ['+998', d.slice(0, 2), d.slice(2, 5), d.slice(5, 7), d.slice(7, 9)].filter(Boolean).join(' ')
 }
 /** Local part typed by the user (9 digits) → +998XXXXXXXXX */
 export function toE164(local: string) { return '+998' + local.replace(/\D/g, '').slice(-9) }
