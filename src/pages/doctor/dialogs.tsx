@@ -313,7 +313,8 @@ function ActionsSheet({ id, onClose }: { id: string; onClose: () => void }) {
   if (open) items.push(['pen', 'Xulosa yozish', () => { setTab('rec'); onClose() }])
   if (open && cs.doctor?.id === me.id) items.push(['shield', 'Imzolash', () => { void sign(id) }])
   if (open && me.is_chief && cs.kind === 'online') items.push(['refer', 'Mutaxassisga yoʻnaltirish', () => show({ k: 'refer', id })])
-  items.push(['copy', `Bemor raqamini nusxalash · ${fmtPhone(cs.patient.phone)}`, () => { copyText(cs.patient.phone); onClose() }])
+  /* the real server gives doctors no patient phone: then there is nothing to copy */
+  if (cs.patient.phone) items.push(['copy', `Bemor raqamini nusxalash · ${fmtPhone(cs.patient.phone)}`, () => { copyText(cs.patient.phone); onClose() }])
   return (
     <Overlay title="Amallar" onClose={onClose}>
       <div className="st">

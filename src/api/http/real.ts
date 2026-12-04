@@ -207,6 +207,7 @@ function caseOf(c: QueueItemOut | ConsultationDetailOut, isNew = false): DoctorC
     id: c.id, kind: c.kind === 'clinic' ? 'clinic' : 'online', parent_id: c.parent_id, status, outcome: c.outcome as Outcome | null,
     cancel_reason: c.cancel_reason as DoctorCase['cancel_reason'], complaint: q ? q.complaint_preview : (c as ConsultationDetailOut).complaint ?? '',
     price_tiyin: c.price_tiyin, reg_number: null, created_at: c.created_at, paid_at: c.paid_at, scheduled_at: c.scheduled_at, completed_at: c.completed_at,
+    /* PatientBrief has no phone (checked in openapi.json 04.12.2026), so '' and the pages leave the number out */
     patient: { id: c.patient.id, full_name: c.patient.full_name, age: c.patient.age, gender: c.patient.gender === 'female' ? 'female' : 'male', phone: '' },
     doctor, doctors: doctor ? [doctor] : [], referred: !!doctor && !doctor.is_chief, refer_note: null,
     wait_min: q && status === 'paid' ? q.waiting_minutes : null, unread: c.unread_count, last: null,

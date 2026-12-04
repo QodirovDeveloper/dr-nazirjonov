@@ -248,8 +248,9 @@ function Card({ x, now, onOpen }: { x: Item; now: number; onOpen: (id: string) =
       <p className="sm mu ell">{k === 'a' ? lastLine(c) : c.complaint}</p>
       <div className="rw bt">
         {k === 'q' ? <><span className={`bst${w >= WAIT_HOT ? ' s' : ''}`}><Icon name="clock" size="xs" />{minutes(w)} navbatda</span><AcceptButton id={c.id} size="xs" /></>
-          /* two pieces that wrap whole: the icon stays with its words, the number goes to the next line when it does not fit */
-          : unseen >= UNSEEN_HOT ? <span className="bst s"><span className="rw g6"><Icon name="phone" size="xs" />{minutes(unseen)} oʻqimadi ·</span><span className="tn">{fmtPhone(c.patient.phone)}</span></span>
+          /* two pieces that wrap whole: the icon stays with its words, the number goes to the next line when it does not fit.
+             The real server gives doctors no patient phone (PatientBrief), so there the number is left out, not shown as «+998». */
+          : unseen >= UNSEEN_HOT ? <span className="bst s"><span className="rw g6"><Icon name="phone" size="xs" />{minutes(unseen)} oʻqimadi{c.patient.phone && ' ·'}</span>{c.patient.phone && <span className="tn">{fmtPhone(c.patient.phone)}</span>}</span>
           : <span className="bst">{c.unread ? `${c.unread} ta yangi` : lastStamp(c)}</span>}
       </div>
     </m.div>
@@ -285,8 +286,8 @@ function WorkScreen({ id }: { id: string }) {
   const flag = !q && unseen >= UNSEEN_HOT && (
     <div className="note warn" style={{ margin: '10px 12px 0' }}>
       <Icon name="phone" size="s" />
-      <span className="gr">Bemor oʻqimaganiga {minutes(unseen)} boʻldi · <b className="tn">{fmtPhone(cs.patient.phone)}</b></span>
-      <Button kind="sec" size="xs" aria-label="Raqamni nusxalash" onClick={() => copyText(cs.patient.phone)}><Icon name="copy" size="xs" /></Button>
+      <span className="gr">Bemor oʻqimaganiga {minutes(unseen)} boʻldi{cs.patient.phone && <> · <b className="tn">{fmtPhone(cs.patient.phone)}</b></>}</span>
+      {cs.patient.phone && <Button kind="sec" size="xs" aria-label="Raqamni nusxalash" onClick={() => copyText(cs.patient.phone)}><Icon name="copy" size="xs" /></Button>}
     </div>
   )
   let body, foot = null
