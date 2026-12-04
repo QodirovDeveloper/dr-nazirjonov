@@ -60,6 +60,8 @@ export function TgLink() {
           <Button kind="gh" size="sm" onClick={() => nav(doctor ? '/reset?as=doctor' : '/reset')}>Parolni unutdingizmi?</Button>
           {!doctor && <Button kind="gh" size="sm" onClick={() => nav('/register')}>Roʻyxatdan oʻtish</Button>}
         </div>
+        {/* the two bots have nearly the same name: a patient who opened the doctors' one goes to the right bot in one tap */}
+        {doctor && <Note icon="user">Bemormisiz? Sizga <button type="button" className="lnk" onClick={() => openBot(TG_BOTS.patient)}>@{TG_BOTS.patient}</button> kerak.</Note>}
       </form>
     </AuthWrap>
   )

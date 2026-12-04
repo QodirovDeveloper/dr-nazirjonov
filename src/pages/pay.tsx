@@ -152,13 +152,14 @@ export function useReceipt(id: string | null, auto = false) {
   return { st, load }
 }
 
-/** Opens a loaded receipt: a photo (and a PDF on a computer) in the viewer, a PDF on a phone in the phone's own viewer. */
+/** Opens a loaded receipt: a photo (and a PDF on a computer or in Telegram) in the viewer, a PDF on a phone in the phone's
+ *  own viewer. In Telegram the viewer draws the PDF itself: a Mini App cannot save the file for the phone's viewer. */
 export function useReceiptViewer(mime: string, id: string) {
   const [view, setView] = useState<string | null>(null)
   const name = `chek.${extOf(mime)}`
   const show = (u: string) => {
     if (!isImage(mime) && IS_APP) { void openWithApp(u, name, mime, `chek-${id}`); return }
-    if (!isImage(mime) && coarse()) { saveFile(u, name); return }
+    if (!isImage(mime) && coarse() && !TG) { saveFile(u, name); return }
     setView(u)
   }
   const viewer = view && <FileViewer url={view} name={name} mime={mime} onClose={() => setView(null)} />
