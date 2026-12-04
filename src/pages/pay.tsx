@@ -53,7 +53,7 @@ export function CardBox({ info, amount }: { info: PaymentInfo; amount: number })
 export function PaySteps({ amount, after }: { amount: number; after: string }) {
   return (
     <ol className="steps">
-      <li><span className="sn">1</span><span className="sm">Istalgan toʻlov ilovasida <b className="tn">{som(amount)}</b> ni shu kartaga oʻtkazing.</span></li>
+      <li><span className="sn">1</span><span className="sm">Istalgan toʻlov ilovasida <b className="tn">{som(amount)}</b>ni shu kartaga oʻtkazing.</span></li>
       <li><span className="sn">2</span><span className="sm">Toʻlov chekini saqlang: skrinshot yoki PDF.</span></li>
       <li><span className="sn">3</span><span className="sm">Chekni shu yerga yuboring. {after}</span></li>
     </ol>

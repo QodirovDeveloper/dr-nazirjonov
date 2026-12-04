@@ -130,7 +130,7 @@ export function NewConsultation() {
           <section className="card st g12"><span className="lbl">Toʻlov qanday boʻladi</span>
             <ol className="steps">
               <li><span className="sn">1</span><span className="sm">Buyurtma berasiz — klinika kartasi raqami chiqadi.</span></li>
-              <li><span className="sn">2</span><span className="sm">Istalgan toʻlov ilovasida <b className="tn">{price}</b> ni shu kartaga oʻtkazasiz.</span></li>
+              <li><span className="sn">2</span><span className="sm">Istalgan toʻlov ilovasida <b className="tn">{price}</b>ni shu kartaga oʻtkazasiz.</span></li>
               <li><span className="sn">3</span><span className="sm">Chekni (skrinshot yoki PDF) yuborasiz. Bosh shifokor tasdiqlagach, suhbat ochiladi.</span></li>
             </ol>
           </section>
