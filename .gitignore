@@ -4,3 +4,7 @@ dist
 .DS_Store
 # npm is the package manager (package-lock.json); a stray pnpm lock would make Vercel switch to pnpm
 pnpm-lock.yaml
+
+# Internal notes, kept local only (removed from history 2026-12-20)
+HANDOFF.md
+docs/backend-arxitektura.txt
