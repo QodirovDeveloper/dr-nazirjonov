@@ -1,124 +1,134 @@
-# Dr Nazirjonov — onlayn konsultatsiya platformasi
+<div align="center">
 
-Bitta veb-ilova, uchta alohida qism. Har birining oʻz kirish sahifasi va menyusi bor:
+# Dr Nazirjonov — Online Medical Consultations
 
-| Qism | Manzil | Nima qiladi |
-| --- | --- | --- |
-| Bemor | `/login`, `/` | Roʻyxatdan oʻtish, shifokorlar, yangi konsultatsiya va toʻlov (karta oʻtkazmasi va chek), suhbat (matn, ovoz, rasm, kamera, PDF), xulosalar, klinikadagi qayta koʻrik, video darslar (`/videos`, pullik boʻlim 1 oyga), profil |
-| Shifokor | `/staff/login`, `/doctor` | Navbat (bosh shifokor) yoki yoʻnaltirilganlar (mutaxassis), toʻlov cheklari (bosh shifokor, `/doctor/payments`), suhbat, xulosa yozish va imzolash, yoʻnaltirish, klinika jadvali, reyestr |
-| Admin | `/admin/login`, `/admin` | Hisobot (daromad, konsultatsiyalar), shifokorlar (qoʻshish, tahrirlash, oʻchirish, bosh shifokor), bemorlar (raqam, yopish), toʻlovlar (klinika kartasi, cheklar, video cheklarini tasdiqlash, pulni qaytarish; Payme/Click), xizmatlar (narx, IKPU, qadoq kodi), parolni tiklash kodi, video darslar (`/admin/videos`: boʻlim, video, fayl yuklash) |
+**A telemedicine platform for a neurology clinic: patients consult doctors by chat, doctors write signed diagnoses, the clinic runs everything from an admin panel.**
 
-Admin panelida tibbiy maʼlumot (shikoyat, tashxis, xabarlar) koʻrinmaydi.
+One React codebase → web app · Android app · Telegram Mini App
 
-## Ishga tushirish
+![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_4-06B6D4?logo=tailwindcss&logoColor=white)
+![Capacitor](https://img.shields.io/badge/Capacitor-119EFF?logo=capacitor&logoColor=white)
+![Telegram](https://img.shields.io/badge/Telegram_Mini_App-26A5E4?logo=telegram&logoColor=white)
+
+<img src="docs/screenshots/patient-home.png" alt="Patient home screen" width="100%">
+
+</div>
+
+---
+
+## Overview
+
+Patients describe their complaint, pay, and talk to the clinic's chief doctor from their phone, without coming to the clinic. The chief doctor can bring in a specialist (cardiologist, endocrinologist…) to the same chat, write a diagnosis with an ICD-10 code, sign it, and book a follow-up visit at the clinic.
+
+The app has **three separate roles**, each with its own sign-in, navigation and permissions:
+
+| Role | What they do |
+| --- | --- |
+| 🧑 **Patient** | Sign up, pick a doctor, send a complaint, pay, chat (text, voice, photos, camera, PDF), read signed diagnoses, watch paid video lessons |
+| 🩺 **Doctor** | Work the patient queue, chat, refer to a specialist, write and sign diagnoses, manage the clinic schedule and registry, approve payment receipts |
+| 🛠️ **Admin** | Revenue and consultation reports, manage doctors, patients, services and prices, payments and refunds, upload video courses |
+
+> **Privacy by design:** the admin panel never sees medical data — no complaints, diagnoses or chat messages.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/doctor-queue-chat.png" alt="Doctor queue and chat"><br><sub><b>Doctor</b> — patient queue with live status, chat side by side</sub></td>
+    <td width="50%"><img src="docs/screenshots/patient-diagnosis.png" alt="Signed diagnosis"><br><sub><b>Patient</b> — signed diagnosis with ICD-10 code and care plan</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/admin-dashboard.png" alt="Admin dashboard"><br><sub><b>Admin</b> — revenue and consultation report, no medical data</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-home.png" alt="Mobile home" width="30%">
+  &nbsp;
+  <img src="docs/screenshots/mobile-diagnoses.png" alt="Mobile diagnoses" width="30%">
+  &nbsp;
+  <img src="docs/screenshots/mobile-videos.png" alt="Mobile video lessons" width="30%">
+</p>
+<p align="center"><sub>Phone layout — bottom navigation, same code as the web and Android app</sub></p>
+
+## Features
+
+**Consultation flow**
+- Complaint → payment → chief doctor → optional specialist → signed diagnosis → clinic follow-up, shown to the patient as a progress timeline
+- Signed diagnoses are immutable; a correction creates a new version (`v2 · corrected`)
+- ICD-10 code search for doctors
+
+**Chat**
+- Text, voice messages, photos, camera capture, PDF files with in-app viewer
+- Upload progress, automatic retry when the connection drops, edit or delete within 1 minute
+
+**Payments**
+- Card transfer + receipt upload, reviewed by the chief doctor; a limited number of messages is allowed before approval
+- Payme / Click online mode with fiscal data (IKPU) support
+- Refunds tracked in the admin panel
+
+**Video lessons**
+- Paid monthly subscriptions per course
+- Encrypted HLS streaming (hls.js), adaptive quality, 0.5×–2× speed, moving watermark, one active device per account
+- Admin uploads up to 5 GB with resumable **tus** uploads and picks a thumbnail from any frame
+
+**Platforms**
+- **Web** — responsive: bottom nav on phones, side rail on tablets and laptops; light and dark theme
+- **Android** — Capacitor wrapper with screenshot protection (native `FLAG_SECURE` plugin), local notifications, file opener
+- **Telegram Mini App** — two bots (patients and doctors), sign in once and the account is linked to Telegram
+
+## Architecture
+
+```
+src/
+├── api/
+│   ├── index.ts        ← the only thing pages import
+│   ├── mock/           ← in-browser fake backend (localStorage)
+│   └── http/           ← real REST client: axios, token refresh, polling
+├── pages/              ← patient screens, doctor/, admin
+├── stores/             ← Zustand: session & roles, doctor queue, payments
+├── ui/                 ← design-system components (Button, Field, Overlay, VideoPlayer…)
+├── layout/Shell.tsx    ← role-based navigation, adapts to screen size
+└── styles/tokens.css   ← colors, radii, shadows, fonts; dark mode
+```
+
+**Mock / real switch.** Pages call one `api` object and never know who answers. With `VITE_API_MODE=mock` a complete fake backend runs inside the browser — payments, roles, video tokens and the two-device rule included — so the whole product can be demoed with no server. With `real` the same calls go to the production Python (FastAPI) backend.
+
+**Auth.** Short-lived access token (15 min) with refresh-token rotation; role is carried in the token.
+
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| UI | React 19, TypeScript (strict), Tailwind CSS 4, Motion |
+| State & routing | Zustand, React Router |
+| Media | hls.js, tus-js-client, pdf.js |
+| Mobile | Capacitor 8 (Android), custom Java plugin |
+| Build & deploy | Vite, Vercel |
+| Fonts | Commissioner, Source Code Pro — chosen because they render Uzbek `ʻ` / `ʼ` correctly |
+
+## Run locally
 
 ```bash
 npm install
-npm run dev      # http://localhost:5650
-npm run build    # tsc + vite build → dist/
+cp .env.example .env.local   # VITE_API_MODE=mock — works without a server
+npm run dev                  # http://localhost:5650
 ```
 
-## Ikki rejim: mock va real
-
-`.env.local` faylidagi `VITE_API_MODE` tanlaydi (namuna: `.env.example`):
-
-- **`mock`** — brauzer ichidagi soxta backend (`src/api/mock/server.ts`, maʼlumot localStorage’da). Hammasi toʻliq ishlaydi, toʻlov ham. Koʻrsatish (demo) uchun.
-- **`real`** — Python backend (`VITE_API_URL`, standart `https://api.drnazirjonov.memortech.uz`), `/api/v1`. Klient: `src/api/http/` (axios, access token 15 daqiqa, refresh token aylanishi, 8 soniyalik soʻrov WebSocket oʻrniga).
-
-Sahifalar faqat `api` ni chaqiradi va qaysi rejim javob berayotganini bilmaydi.
-
-### Mock’dagi sinov hisoblari
-
-Kirish sahifalarida «Sinov…» tugmalari ularni toʻldiradi (faqat mock rejimida):
-
-- Bemor: `TEST_LOGIN`; parolni tiklash kodi ham shu yerda.
-- Bosh shifokor va kardiolog: `TEST_STAFF`.
-- Admin: `TEST_ADMIN`.
-
-Namuna maʼlumot: 6 shifokor, 12 bemor, oxirgi 4 haftadagi konsultatsiyalar, toʻlovlar va bitta qaytarilgan toʻlov. Shifokor profilidagi «Namunani tiklash» hammasini boshlangʻich holatga qaytaradi.
-
-### Demo uchun
-
-1. Brauzerda uchta tab oching: `/login`, `/staff/login`, `/admin/login`. Har bir tab oʻz sessiyasini saqlaydi.
-2. Bemor buyurtma beradi, kartaga oʻtkazib chek yuboradi → bosh shifokor «Cheklar»da tasdiqlaydi → bemor navbatda paydo boʻladi → qabul qiladi, yozishadi, xulosani imzolaydi → bemor xulosani oladi → admin hisobotida daromad oshadi.
-3. Kamera va mikrofon `localhost` da ishlaydi; boshqa manzilda HTTPS kerak.
-
-## Android va iOS ilova (Capacitor)
-
-Xuddi shu React kod telefon ilovasiga oʻraladi. Ilovada bemor va shifokor bor: ochilganda bemor kirishi, shifokor esa oʻng yuqoridagi ⋯ menyudan «Shifokormisiz? Xodimlar kirishi» ni tanlaydi. Admin faqat web-saytda.
+In mock mode the sign-in pages have **"Sinov…" (test)** buttons that fill in demo accounts. Open three tabs — `/login`, `/staff/login`, `/admin/login` — to play patient, doctor and admin at the same time.
 
 ```bash
-npm run build:app   # mobil build (.env.mobile) + android/ ga koʻchirish
-npm run apk         # debug APK: android/app/build/outputs/apk/debug/app-debug.apk
+npm run build      # type-check + production build → dist/
+npm run apk        # Android debug APK (needs Android SDK and JDK 21)
 ```
 
-- Kerak: Android SDK va **JDK 21**. Java 25 bilan Gradle 8.14 ishlamaydi. Bu kompyuterda JDK 21: `C:\Users\Intel\.jdks\jdk-21.0.13+9`. PowerShell'da: `$env:JAVA_HOME="$env:USERPROFILE\.jdks\jdk-21.0.13+9"; npm run apk`.
-- Ikonka va ochilish ekrani: logotip fayllari `assets/app-icon/` da (1024 px asosiy, Android uchun 48–192 px, Play Market uchun 512 px). Ularni almashtirib, `python scripts/make_app_icons.py` ni ishga tushiring.
-- Ilova **real serverga** ulangan (`https://api.drnazirjonov.memortech.uz`, `.env.mobile`). Web-saytdagi hisoblar ilovada ham ishlaydi. Serversiz demo APK kerak boʻlsa, `.env.mobile` da `VITE_API_MODE=mock` qiling.
-- Server onlayn (Payme/Click) rejimida boʻlsa, toʻlov IKPU kiritilmaguncha ishlamaydi va Payme/Click'dan ilovaga qaytish hali yoʻq. Karta va chek rejimida bu kerak emas. Kirish tokeni hozircha ilovaning oddiy xotirasida (Keystore'ga oʻtkazish kerak).
-- iOS uchun Mac (yoki bulutli build) kerak.
+## My role
 
-## Toʻlov: karta va chek
+Frontend developer: UI/UX design, the design system, all three panels, the mock backend, integration with the clinic's REST API, the Android build and the Telegram Mini App. The backend was built by a separate team.
 
-Server `PAYMENT_MODE=manual` da bemor klinika kartasiga istalgan toʻlov ilovasida pul oʻtkazadi va chekni (skrinshot yoki PDF, 10 MB gacha) yuboradi. Payme/Click tugmalari koʻrinmaydi. Qoʻllanma: backend repo'dagi `docs/MANUAL-PAYMENT-FRONTEND.md` (v1.0).
+---
 
-- **Rejim:** `GET /payment-info/` — 200 yoki 409 `payment_card_not_configured` → karta va chek; 409 `manual_payment_disabled` → eski Payme/Click oqimi (u ham ishlaydi). `src/stores/pay.ts`.
-- **Bemor:** buyurtma → `/consultations/:id/pay` (karta, summa, nusxa olish, chek, holati). Chek tekshirilguncha buyurtma yopilmaydi; rad etilsa sabab koʻrinadi va 24 soat ichida yangi chek yuboriladi. Tasdiqgacha suhbatda admin belgilagan sondagi xabar yozish mumkin, keyin kiritish yopiladi.
-- **Bosh shifokor:** `/doctor/payments` — kutilayotgan cheklar (eng eskisi birinchi, «takroriy» belgisi), chek rasmi, bemor xabarlari, tasdiqlash yoki sabab bilan rad etish.
-- **Video:** pullik boʻlim chek admin tomonidan tasdiqlangach 1 oyga ochiladi (`/videos/:sid/pay`); muddat tugasa pleyer toʻxtaydi va toʻlov ekraniga yoʻl koʻrsatadi. «Obunalarim» roʻyxati yashirilgan boʻlimga ham olib boradi.
-- **Admin:** «Toʻlovlar» → «Cheklar»: klinika kartasi va tasdiqgacha xabar limiti, barcha cheklar (holat va tur boʻyicha), video chekini tasdiqlash yoki rad etish, pulni qaytarish («Pul qaytarildi» / «Pul kelmagan»). Panelda cheklar boʻyicha tushum va kutayotgan ishlar.
-- **Chek fayli** Authorization bilan olinadi va faqat xotirada turadi (object URL), diskka yozilmaydi. Istisno: ilovada PDF chek telefon PDF-koʻrgichida ochilganda vaqtincha ilova keshiga yoziladi.
-- **Mock:** odatda karta va chek rejimi; localStorage `drn-mock-pay-mode=online` — Payme/Click rejimi.
-
-## Video darslar
-
-- **Bemor** (sayt va ilova): Asosiy sahifadagi «Video darslar» → boʻlim → dars → pleyer. Karta va chek rejimida pullik boʻlim oylik obuna bilan ochiladi (yuqoridagi «Toʻlov» boʻlimi), bepul boʻlim hammaga ochiq; Payme/Click rejimida har bir bemor koʻradi. Shifokorlarga video boʻlimi koʻrsatilmaydi.
-- **Pleyer** (`src/ui/VideoPlayer.tsx`, `src/lib/player.ts`): `POST /videos/{id}/playback/` → `master_url` → hls.js (stream soʻrovlarida Authorization yoʻq). 401/403 kelsa playback qayta chaqiriladi va oʻsha soniyadan davom etadi; `409 too_many_streams` — «Boshqa qurilmada tomosha qilinmoqda». Sifat avtomatik, menyu `renditions` dan; tezlik 0,5x–2x; watermark yarim shaffof, har 20–40 soniyada joyi oʻzgaradi. Ilovada toʻliq ekran: tizim panellari yashiriladi, ekran landshaftga buriladi; telefon yonboshlansa oʻzi toʻliq ekranga oʻtadi.
-- **Admin** (`src/pages/adminVideos.tsx`): boʻlim (rasm, narx, tartib, yashirish), video (nom, tavsif, thumbnail, nashr, boshqa boʻlimga koʻchirish, oʻchirish). Thumbnail: «Kadr tanlash» — pleyer va vaqt chizigʻi bilan videoning istalgan kadri, «Thumbnail sifatida saqlash»; tanlanmasa, 3-soniyadagi kadr (3 soniyadan qisqa videoda oʻrtasi) avtomatik qoʻyiladi, admin tanlagani almashtirilmaydi. Fayl tus bilan yuklanadi (`src/lib/videoUpload.ts`): 20 MB boʻlaklar, har soʻrovda yangi token, internet uzilsa qolgan joyidan davom etadi, 5 GB gacha. Holat har 4 soniyada `GET /admin/videos/{id}/` bilan yangilanadi; tayyor videoni «Koʻrish» bilan tekshirish mumkin.
-- **Mock**: kichik shifrlangan HLS namunasi `public/mock-hls/` da (`python scripts/make_mock_hls.py <ffmpeg>`), mock uni video uzunligigacha takrorlaydi; token, ikki qurilma qoidasi va tus ham serverdagidek.
-
-## Telegram Mini App
-
-- Ikki bot — ikki Mini App, bitta saytning oʻzi:
-  - bemorlar: @drnazirjonovbot → `https://dr-nazirjonov.vercel.app/tg/patient`;
-  - shifokorlar: @drnazirjonov_bot → `https://dr-nazirjonov.vercel.app/tg/doctor`.
-  - Admin Mini App orqali kirmaydi.
-- **Kirish tartibi:**
-  - Birinchi marta telefon va parol soʻraladi, Telegram hisobga ulanadi.
-  - Keyin ilova Telegramda parolsiz ochiladi.
-  - Shifokordan parol 30 kunda bir marta qayta soʻraladi.
-  - Ulangach, bot yozishi uchun ruxsat soʻraladi.
-- **Profil → Telegram:**
-  - ulanish holati;
-  - Telegramdan xabarnoma (yoqish/oʻchirish);
-  - bot uchun ruxsat;
-  - «Telegramni uzish».
-- **Admin:** bemor yoki shifokor qatorida «Telegramni uzish». Foydalanuvchi barcha qurilmalardan chiqariladi.
-- **Kod:** `src/lib/telegram.ts` (kirish, CloudStorage, ruxsat), `src/pages/telegram.tsx` (sahifalar).
-- **Lokal sinov:** mock rejimda `http://localhost:5650/tg/patient?tgshim` (shifokor: `/tg/doctor?tgshim=42`). Telegram oʻrnini `src/lib/tgShim.ts` bosadi, u faqat dev rejimda bor. Haqiqiy kirishni faqat saytni joylagandan keyin Telegramning oʻzida tekshirish mumkin.
-
-## Real serverda hali yoʻq yoki kutilayotgan narsalar
-
-- **Toʻlov (Payme/Click rejimi):** xizmatga IKPU kodi va qadoq kodi qoʻyilmaguncha server `fiscal_data_missing` qaytaradi. Admin → Xizmatlar sahifasida kiritiladi. Karta va chek rejimida bu kerak emas.
-- Server qaytarmaydigan maydonlar (neytral qiymat bilan toʻldiriladi): konsultatsiyadagi reyestr raqami, shifokorlar oʻqigan belgisi, xabar yuboruvchi ismi, ovoz davomiyligi.
-- WebSocket, FCM push (`PUT /me/devices/`), reyestrni Excel’ga eksport (`/registry/export/`), admin panelida audit jurnali va admin hisoblari.
-
-## Stack
-
-React 19, TypeScript (strict), Vite, Tailwind CSS 4, Zustand, React Router. Shriftlar: Commissioner va Source Code Pro (oʻzbek ʻ va ʼ belgilari bor). Yorugʻ va qorongʻi rejim (`src/lib/theme.ts`).
-
-## Tuzilma
-
-| Papka | Nima |
-| --- | --- |
-| `src/styles/tokens.css` | Rang, radius, soya, shrift tokenlari; `.viewport.dark` — qorongʻi rejim |
-| `src/styles/ui.css` | Komponent uslublari, faqat tokenlar bilan |
-| `src/ui/` | Button, Field, Chip, Overlay (modal / pastki varaq), Toast, ikonlar |
-| `src/layout/Shell.tsx` | Rolga qarab menyu: telefonda pastki menyu, planshet va noutbukda chap rail |
-| `src/pages/` | Bemor ekranlari; `doctor/` — shifokor paneli; `admin.tsx` — admin paneli. Karta va chek: `pay.tsx` (bemor), `videoPay.tsx`, `doctor/payments.tsx`, `adminPay.tsx` |
-| `src/api/types.ts` | Ilova ichidagi maʼlumot shakllari |
-| `src/api/mock/server.ts` | Soxta backend |
-| `src/api/http/` | Real backend klienti; `schema.ts` openapi.json’dan yaratilgan (karta va chek qismi undan keyin chiqdi: `manual.ts`) |
-| `src/stores/` | Sessiya va rollar (`app.ts`), shifokor navbati (`doctor.ts`), toʻlov rejimi va cheklar holati (`pay.ts`) |
-
-Ekran turi `useDevice()` dan keladi: `ph` < 768 ≤ `tb` < 1024 ≤ `lp`.
+<sub>The interface is in Uzbek, for the clinic's patients. Detailed developer notes in Uzbek: <a href="docs/README.uz.md">docs/README.uz.md</a>. All names and data in the screenshots are demo data.</sub>
