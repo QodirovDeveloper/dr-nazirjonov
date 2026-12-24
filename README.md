@@ -127,7 +127,7 @@ npm run apk        # Android debug APK (needs Android SDK and JDK 21)
 
 ## My role
 
-Frontend developer: UI/UX design, the design system, all three panels, the mock backend, integration with the clinic's REST API, the Android build and the Telegram Mini App. The backend was built by a separate team.
+Frontend developer: UI/UX design, the design system, all three panels, the mock backend, integration with the clinic's REST API, the Android build and the Telegram Mini App. The backend was built by our team, MemorTech.
 
 ---
 
